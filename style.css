@@ -87,3 +87,14 @@ canvas {width:100%;height:230px;display:block;background:var(--inset);border-rad
   .measure-actions {grid-template-columns:1fr 1fr}
   .grid>div {min-width:0}
 }
+
+/* STEP 8-4-C-01: detection controls, ambient calibration, and quality feedback */
+.inline-label {display:inline;margin:0;color:inherit;font:inherit}
+input[type="range"] {padding:0;min-height:44px;accent-color:var(--accent);background:transparent;border:0}
+.range-labels {display:flex;justify-content:space-between;gap:8px}
+.quality-row {padding-top:6px;border-top:1px solid var(--line)}
+.quality {border:1px solid var(--line);border-radius:var(--radius);padding:4px 8px;color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.quality[data-quality="high"] {color:#9BE8AC;border-color:#3D7153}
+.quality[data-quality="medium"] {color:var(--accent);border-color:#35617A}
+.quality[data-quality="low"] {color:#F0CB93;border-color:#80633A}
+progress {width:100%;height:8px;accent-color:var(--accent)}

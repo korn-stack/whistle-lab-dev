@@ -22,7 +22,7 @@
     <section id="view-measure" class="view" aria-label="測定">
       <div class="panel pitch-panel">
         <div class="spread">
-          <h2>最強ピークの音名候補</h2>
+          <h2>検出ピークの音名候補</h2>
           <span class="tag" id="state">停止中</span>
         </div>
         <div class="center">
@@ -38,6 +38,8 @@
       <div class="panel">
         <div class="spread"><h2>入力レベル（RMS）</h2><span class="metric-inline"><b id="level">—</b> <small>dBFS</small></span></div>
         <p class="muted">入力の相対レベル。校正された音圧ではありません。</p>
+        <div class="spread quality-row"><small>検出信頼度（目安）</small><span class="quality" id="confidence" data-quality="none">未検出</span></div>
+        <p class="muted" id="confidenceDetail">音程の正確性を保証する評価ではありません。</p>
         <p class="status" id="status" role="status">HTTPSのページでマイクを許可してください。</p>
       </div>
       <div class="grid">
@@ -49,11 +51,24 @@
         <button id="stop" type="button" disabled>停止</button>
         <button id="capture" type="button" disabled>測定値を記録欄へ</button>
       </div>
+      <div class="panel">
+        <div class="spread"><h2><label class="inline-label" for="sensitivity">検出感度</label></h2><strong class="accent" id="sensitivityValue">50%</strong></div>
+        <input id="sensitivity" type="range" min="0" max="100" step="5" value="50">
+        <div class="range-labels"><small>雑音を抑える</small><small>微弱な音を検出</small></div>
+        <p class="muted">マイクの物理的な増幅ではなく、検出条件を変更します。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>環境雑音</h2><span class="metric-inline"><b id="noiseLevel">—</b> <small>dBFS</small></span></div>
+        <p class="muted">口笛を吹かず、約2秒間の環境音を測定します。</p>
+        <div class="controls"><button type="button" id="noiseStart" disabled>環境雑音を測定</button><button type="button" id="noiseReset" disabled>雑音補正を解除</button></div>
+        <progress id="noiseProgress" max="20" value="0" aria-label="雑音測定の進行状況" hidden></progress>
+        <p class="status" id="noiseStatus" role="status">マイク開始後に測定できます。</p>
+      </div>
       <div class="controls quick-links">
         <button type="button" data-view="analysis">スペクトルを見る</button>
         <button type="button" data-view="settings">測定条件</button>
       </div>
-      <p class="muted footnote">最強ピークの簡易検出です。倍音・雑音・他の音を誤検出する場合があります。音域の確定値ではありません。</p>
+      <p class="muted footnote">周波数候補を信号の明瞭さ・スペクトル形状・継続性から選択します。倍音・他の音を誤検出する可能性があり、音域や精度の確定値ではありません。</p>
     </section>
     <section id="view-analysis" class="view" aria-label="分析" hidden>
       <div class="panel">
@@ -63,7 +78,7 @@
       </div>
       <div class="panel">
         <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>
-        <p class="muted">基音・倍音の判別や能力評価は未実装です。</p>
+        <p class="muted">基音・倍音の判別や能力評価は未実装です。雑音測定は測定タブで行えます。</p>
       </div>
       <div class="controls"><button class="main" type="button" data-view="measure">測定画面へ</button></div>
     </section>

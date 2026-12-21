@@ -44,13 +44,15 @@
       </div>
       <div class="grid">
         <div class="metric panel"><small>今回の最低ピーク候補</small><b id="min">—</b></div>
-        <div class="metric panel"><small>今回の最高ピーク候補</small><b id="max">—</b></div>
+        <div class="metric panel"><small>最高ピーク候補（従来）</small><b id="max">—</b></div>
       </div>
       <div class="controls measure-actions">
         <button class="main" id="start" type="button">マイク開始</button>
         <button id="stop" type="button" disabled>停止</button>
+        <button id="hold" type="button" aria-pressed="false" disabled>測定値ホールド</button>
         <button id="capture" type="button" disabled>測定値を記録欄へ</button>
       </div>
+      <p class="status" id="holdStatus" role="status" hidden>ホールド中：表示・集計を一時停止しています。マイクは動作中です。</p>
       <div class="panel">
         <div class="spread"><h2><label class="inline-label" for="sensitivity">検出感度</label></h2><strong class="accent" id="sensitivityValue">50%</strong></div>
         <input id="sensitivity" type="range" min="0" max="100" step="5" value="50">
@@ -73,8 +75,41 @@
     <section id="view-analysis" class="view" aria-label="分析" hidden>
       <div class="panel">
         <div class="spread"><h2>周波数スペクトル</h2><span class="tag">FFT</span></div>
+        <label for="spectrumRange" class="inline-label">表示周波数範囲（Hz）</label>
+        <select id="spectrumRange">
+          <option value="0,12000">0–12,000（全体）</option>
+          <option value="0,6000">0–6,000</option>
+          <option value="0,3000">0–3,000</option>
+          <option value="3000,6000">3,000–6,000</option>
+          <option value="6000,9000">6,000–9,000</option>
+          <option value="9000,12000">9,000–12,000</option>
+        </select>
         <canvas id="spectrum" aria-label="周波数スペクトル（相対レベル）"></canvas>
         <p class="muted" id="spectrumStatus">マイク測定を開始するとスペクトルを表示します。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>最高音・持続時間</h2><small>今回の測定</small></div>
+        <div class="grid analysis-metrics">
+          <div class="stat"><small>瞬間最高音候補</small><b id="instantMax">—</b></div>
+          <div class="stat"><small>安定最高音候補</small><b id="stableMax">—</b></div>
+          <div class="stat"><small>連続検出時間</small><b id="duration">—</b></div>
+          <div class="stat"><small>最長連続検出時間</small><b id="longest">—</b></div>
+        </div>
+        <p class="muted">瞬間：1回の検出。安定：0.5秒以上、信頼度が中以上、音程幅35 cent以内の区間の平均音程。持続時間は音程が変わっても連続検出中は計測します。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>音程履歴</h2><small>直近30秒</small></div>
+        <canvas id="pitchHistory" aria-label="音程履歴（周波数の対数目盛り）"></canvas>
+        <p class="muted" id="historyStatus">測定を開始すると履歴を表示します。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>音程の安定性</h2><small>直近約1秒</small></div>
+        <div class="grid analysis-metrics">
+          <div class="stat"><small>標準偏差</small><b id="pitchStd">—</b></div>
+          <div class="stat"><small>最大−最小の幅</small><b id="pitchSpan">—</b></div>
+        </div>
+        <p class="muted" id="stabilityStatus">0.5秒以上の連続検出で表示します。値が小さいほど音程の変動が少ない目安です。</p>
+        <p class="muted">これらの分析結果はセッション内のみ。研究記録の保存形式は従来通りです。</p>
       </div>
       <div class="panel">
         <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>

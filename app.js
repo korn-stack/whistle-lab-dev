@@ -83,6 +83,8 @@ function showQuality(q){
 }
 function clearDetection(){
   current=null;stable=0;previous=0;
+  breakRun();
+  $('hold').disabled=true;
   $('capture').disabled=true;
   $('note').textContent='—';$('freq').textContent='— Hz';$('cent').textContent='— cent';
   showQuality(detectionConfidence(null,0,sensitivity));
@@ -119,7 +121,7 @@ function cancelNoise(message){
   $('noiseStatus').textContent=message;
 }
 function toggleNoise(){
-  if(!active||!ctx||!an)return;
+  if(!active||!ctx||!an||held)return;
   if(noiseTrial){cancelNoise(ambientProfile?'環境雑音の再測定を中止しました。前回の測定値を使用します。':'環境雑音測定を中止しました。');return;}
   noiseTrial=makeNoiseTrial(ctx.sampleRate,an.fftSize);
   clearDetection();
@@ -141,8 +143,157 @@ function collectNoise(data,rms){
   }
 }
 function showStatus(s){$('status').textContent=s;}
-let lastSpectrum=null;
-function draw(data,rate,n){lastSpectrum={data,rate,n};const canvas=$('spectrum'),ratio=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;if($('spectrumStatus').textContent!=='直近のスペクトル（相対レベル）')$('spectrumStatus').textContent='直近のスペクトル（相対レベル）';if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}const c=canvas.getContext('2d');c.setTransform(ratio,0,0,ratio,0,0);c.clearRect(0,0,w,h);const top=12,bottom=h-24,left=33,right=w-8,maxHz=Math.min(12000,rate/2);const palette=getComputedStyle(canvas);c.font='10px sans-serif';c.fillStyle=palette.getPropertyValue('--muted').trim()||'#91A8BE';c.strokeStyle=palette.getPropertyValue('--line').trim()||'#2C455E';for(const db of [-100,-75,-50,-25,0]){let y=bottom-(db+100)/100*(bottom-top);c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText(db,left-30,y+3);}for(let f=0;f<=maxHz;f+=3000){let x=left+f/maxHz*(right-left);c.fillText(f===0?'0':f/1000+'k',Math.min(x,right-17),h-7);}c.beginPath();c.strokeStyle=palette.getPropertyValue('--accent').trim()||'#61D9FA';c.lineWidth=1.2;for(let x=Math.ceil(left);x<=right;x++){const a=Math.floor((x-left)/(right-left)*maxHz*n/rate),b=Math.min(data.length-1,Math.ceil((x+1-left)/(right-left)*maxHz*n/rate));let db=-100;for(let i=a;i<=b;i++)db=Math.max(db,data[i]??-100);let y=bottom-Math.min(100,Math.max(0,db+100))/100*(bottom-top);if(x===Math.ceil(left))c.moveTo(x,y);else c.lineTo(x,y);}c.stroke();}
+// STEP 8-4-D-01: session-only analysis. No change to persisted research data.
+const HISTORY_MS=30000, MAX_GAP_MS=250, STABLE_MS=500, STABLE_SPAN=35;
+let held=false,lastSpectrum=null;
+let session={};
+function newSession(){return {instant:0,highestStable:0,longest:0,duration:0,start:null,last:null,t:null,run:[],history:[],stats:null,segment:0};}
+session=newSession();
+function pitchStats(points){
+  if(!points.length)return null;
+  const cents=points.map(p=>1200*Math.log2(p.hz));
+  const mean=cents.reduce((a,b)=>a+b,0)/cents.length;
+  return {hz:Math.pow(2,mean/1200),std:Math.sqrt(cents.reduce((a,b)=>a+(b-mean)**2,0)/cents.length),span:Math.max(...cents)-Math.min(...cents)};
+}
+function breakRun(){
+  if(session.last!==null)session.segment++;
+  session.start=null;session.last=null;session.run=[];session.duration=0;session.stats=null;
+  renderSessionStats();
+}
+function trackFrame(t,hz,quality='none'){
+  if(!Number.isFinite(t)||held)return;
+  if(session.t!==null&&t<=session.t)return;
+  session.t=t;
+  const valid=Number.isFinite(hz)&&hz>0;
+  if(!valid){breakRun();}
+  else{
+    if(session.last===null||t-session.last>MAX_GAP_MS){
+      session.start=t;session.run=[];session.segment++;
+    }
+    session.last=t;
+    session.duration=(t-session.start)/1000;
+    session.longest=Math.max(session.longest,session.duration);
+    session.instant=Math.max(session.instant,hz);
+    session.run.push({t,hz,quality});
+    session.run=session.run.filter(p=>p.t>=t-1100);
+    const recent=session.run.filter(p=>p.t>=t-1000);
+    session.stats=recent.length>=4&&t-recent[0].t>=STABLE_MS?pitchStats(recent):null;
+    // Shortest trailing interval spanning >= 0.5 seconds, with no weak or missing frames.
+    let i=session.run.length-1;
+    while(i>0&&t-session.run[i].t<STABLE_MS)i--;
+    const window=session.run.slice(i);
+    if(window.length>=4&&t-window[0].t>=STABLE_MS&&window.every(p=>p.quality==='medium'||p.quality==='high')){
+      const result=pitchStats(window);
+      if(result.span<=STABLE_SPAN)session.highestStable=Math.max(session.highestStable,result.hz);
+    }
+  }
+  session.history.push({t,hz:valid?hz:null,segment:session.segment});
+  session.history=session.history.filter(p=>p.t>=t-HISTORY_MS).slice(-310);
+  renderSessionStats();drawHistory();
+}
+function formatPeak(hz){
+  return hz>0?noteOf(hz,Number($('ref').value)).name+' / '+hz.toFixed(1)+' Hz':'—';
+}
+function renderSessionStats(){
+  $('instantMax').textContent=formatPeak(session.instant);
+  $('stableMax').textContent=formatPeak(session.highestStable);
+  $('duration').textContent=session.start===null?'—':session.duration.toFixed(1)+' s';
+  $('longest').textContent=session.instant>0?session.longest.toFixed(1)+' s':'—';
+  $('pitchStd').textContent=session.stats?session.stats.std.toFixed(1)+' cent':'—';
+  $('pitchSpan').textContent=session.stats?session.stats.span.toFixed(1)+' cent':'—';
+}
+function setHold(value){
+  if(value&&(!active||!current||noiseTrial))return;
+  if(held===value)return;
+  held=value;
+  $('hold').textContent=held?'ホールド解除':'測定値ホールド';
+  $('hold').setAttribute('aria-pressed',String(held));
+  $('holdStatus').hidden=!held;
+  $('sensitivity').disabled=held;$('ref').disabled=held;$('range').disabled=held;
+  $('noiseStart').disabled=!active||held;
+  $('noiseReset').disabled=!active||held||!ambientProfile;
+  $('state').textContent=held?'ホールド中':active?'測定中':'停止中';
+  if(!held){clearDetection();$('level').textContent='—';}
+  if(viewName==='analysis')redrawAnalysis();
+}
+function resetAnalysis(){
+  if(held)setHold(false);
+  session=newSession();lastSpectrum=null;
+  $('spectrumStatus').textContent='マイク測定を開始するとスペクトルを表示します。';
+  renderSessionStats();redrawAnalysis();
+}
+function graphContext(id){
+  const canvas=$(id),ratio=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return null;
+  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
+  const c=canvas.getContext('2d');
+  c.setTransform(ratio,0,0,ratio,0,0);c.clearRect(0,0,w,h);
+  const palette=getComputedStyle(canvas);
+  c.font='10px sans-serif';c.fillStyle=palette.getPropertyValue('--muted').trim()||'#91A8BE';
+  return {c,w,h,top:12,bottom:h-24,left:44,right:w-12,line:palette.getPropertyValue('--line').trim()||'#2C455E',accent:palette.getPropertyValue('--accent').trim()||'#61D9FA'};
+}
+function draw(data,rate,n){
+  lastSpectrum={data,rate,n};
+  drawSpectrum();
+}
+function drawSpectrum(){
+  if(!lastSpectrum)return;
+  const {data,rate,n}=lastSpectrum;
+  const [requestedMin,requestedMax]=$('spectrumRange').value.split(',').map(Number);
+  const maxAvailable=(data.length-1)*rate/n;
+  const lowHz=requestedMin,highHz=Math.min(requestedMax,maxAvailable);
+  $('spectrumStatus').textContent=highHz>lowHz?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'表示範囲に測定可能な周波数がありません。';
+  const g=graphContext('spectrum');if(!g||highHz<=lowHz)return;
+  const {c,h,top,bottom,left,right,line,accent}=g;
+  c.lineWidth=1;c.strokeStyle=line;
+  for(const db of [-100,-75,-50,-25,0]){
+    const y=bottom-(db+100)/100*(bottom-top);c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText(db,5,y+3);
+  }
+  for(let i=0;i<=4;i++){
+    const f=lowHz+(highHz-lowHz)*i/4,x=left+(right-left)*i/4;
+    const label=f>=1000?Number((f/1000).toFixed(2))+'k':String(Math.round(f));
+    c.fillText(label,Math.min(x-5,right-24),h-7);
+  }
+  c.beginPath();c.strokeStyle=accent;c.lineWidth=1.2;
+  for(let x=Math.ceil(left);x<=right;x++){
+    const a=Math.max(0,Math.floor((lowHz+(x-left)/(right-left)*(highHz-lowHz))*n/rate));
+    const b=Math.min(data.length-1,Math.ceil((lowHz+(x+1-left)/(right-left)*(highHz-lowHz))*n/rate));
+    let db=-100;for(let i=a;i<=b;i++)db=Math.max(db,finiteDb(data[i]));
+    const y=bottom-Math.min(100,Math.max(0,db+100))/100*(bottom-top);
+    if(x===Math.ceil(left))c.moveTo(x,y);else c.lineTo(x,y);
+  }
+  c.stroke();
+}
+function drawHistory(){
+  const points=session.history.filter(p=>p.hz!==null);
+  $('historyStatus').textContent=points.length?(held?'ホールド中。':'直近30秒の検出候補。線の途切れは未検出または測定中断。'):'検出された音程の履歴はまだありません。';
+  const g=graphContext('pitchHistory');if(!g||session.t===null)return;
+  const {c,h,top,bottom,left,right,line,accent}=g;
+  const range=$('range').value.split(',').map(Number);
+  const logs=points.length?points.map(p=>Math.log2(p.hz)):range.map(Math.log2);
+  let lo=Math.min(...logs),hi=Math.max(...logs);
+  const pad=Math.max(.12,(hi-lo)*.08);lo-=pad;hi+=pad;
+  const end=session.t,begin=end-HISTORY_MS;
+  c.lineWidth=1;c.strokeStyle=line;
+  for(let i=0;i<=4;i++){
+    const y=bottom-(bottom-top)*i/4,hz=2**(lo+(hi-lo)*i/4);
+    c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText(Math.round(hz),3,y+3);
+  }
+  for(let i=0;i<=3;i++){const x=left+(right-left)*i/3;c.fillText(i===3?'0 s':String(-30+i*10)+' s',Math.min(x,right-18),h-7);}
+  c.strokeStyle=accent;c.lineWidth=1.5;c.beginPath();
+  let prev=null;
+  for(const p of session.history){
+    if(p.hz===null){prev=null;continue;}
+    const x=left+(right-left)*(p.t-begin)/HISTORY_MS,y=bottom-(bottom-top)*(Math.log2(p.hz)-lo)/(hi-lo);
+    if(!prev||p.segment!==prev.segment||p.t-prev.t>MAX_GAP_MS){c.moveTo(x,y);c.lineTo(x+.5,y);}else c.lineTo(x,y);
+    prev=p;
+  }
+  c.stroke();
+}
+function redrawAnalysis(){
+  if(lastSpectrum)drawSpectrum();else graphContext('spectrum');
+  drawHistory();
+}
 async function start(){
   if(active)return;
   $('start').disabled=true;
@@ -156,7 +307,7 @@ async function start(){
     an=ctx.createAnalyser();an.fftSize=8192;an.smoothingTimeConstant=.12;
     source=ctx.createMediaStreamSource(stream);source.connect(an);
     const bins=new Float32Array(an.frequencyBinCount),wave=new Float32Array(an.fftSize);
-    lo=Infinity;hi=0;lastPaint=0;clearDetection();
+    lo=Infinity;hi=0;lastPaint=0;resetAnalysis();clearDetection();
     $('min').textContent=$('max').textContent='—';
     active=true;$('stop').disabled=false;$('state').textContent='測定中';
     resetNoiseUi();
@@ -168,6 +319,7 @@ async function start(){
       raf=requestAnimationFrame(tick);
       if(t-lastPaint<100)return;
       lastPaint=t;
+      if(held)return;
       an.getFloatFrequencyData(bins);an.getFloatTimeDomainData(wave);
       let sum=0;for(const x of wave)sum+=x*x;
       const rms=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/wave.length)));
@@ -175,9 +327,9 @@ async function start(){
       $('level').textContent=rms.toFixed(1);
       $('limit').textContent=Math.floor(Math.min(max,ctx.sampleRate/2-ctx.sampleRate/an.fftSize));
       draw(bins,ctx.sampleRate,an.fftSize);
-      if(noiseTrial){clearDetection();collectNoise(bins,rms);return;}
+      if(noiseTrial){clearDetection();trackFrame(t,null);collectNoise(bins,rms);return;}
       const p=peakOf(bins,ctx.sampleRate,an.fftSize,min,max,{sensitivity,rms,ambient:ambientProfile,previousHz:previous});
-      if(!p){clearDetection();return;}
+      if(!p){clearDetection();trackFrame(t,null);return;}
       const ref=Number($('ref').value),note=noteOf(p.hz,ref);
       // Preserve existing capture keys and v1 JSON layout; confidence/calibration is session-only.
       current={hz:p.hz,peakDb:p.peakDb,...note,rmsDbfs:rms,referenceHz:ref,sampleRate:ctx.sampleRate,fftSize:an.fftSize,settings:actual,range:[min,max],measuredAt:new Date().toISOString(),method:'filtered spectral peak v2'};
@@ -187,7 +339,10 @@ async function start(){
       $('capture').disabled=false;
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
-      showQuality(detectionConfidence(p,stable,sensitivity));
+      const quality=detectionConfidence(p,stable,sensitivity);
+      showQuality(quality);
+      $('hold').disabled=false;
+      trackFrame(t,p.hz,quality.key);
       if(stable>=3){
         lo=Math.min(lo,p.hz);hi=Math.max(hi,p.hz);
         $('min').textContent=noteOf(lo,ref).name+' / '+lo.toFixed(0)+'Hz';
@@ -199,6 +354,7 @@ async function start(){
 }
 async function stop(){
   active=false;cancelAnimationFrame(raf);
+  if(held)setHold(false);
   stream?.getTracks().forEach(t=>t.stop());
   try{source?.disconnect();await ctx?.close();}catch{}
   stream=ctx=an=source=null;
@@ -222,12 +378,16 @@ $('sensitivity').addEventListener('input',()=>{
   sensitivity=clampSensitivity($('sensitivity').value);
   $('sensitivityValue').textContent=sensitivity+'%';
   stable=0;previous=0;
-  if(!noiseTrial)clearDetection();
+  if(!noiseTrial&&!held)clearDetection();
 });
 $('noiseStart').addEventListener('click',toggleNoise);
-$('noiseReset').addEventListener('click',()=>{if(!active||noiseTrial)return;resetNoiseUi();clearDetection();$('noiseStatus').textContent='雑音補正を解除しました。必要に応じて再測定してください。';});
+$('noiseReset').addEventListener('click',()=>{if(!active||noiseTrial||held)return;resetNoiseUi();clearDetection();$('noiseStatus').textContent='雑音補正を解除しました。必要に応じて再測定してください。';});
 resetNoiseUi();
 showQuality(detectionConfidence(null,0,sensitivity));
+$('hold').addEventListener('click',()=>setHold(!held));
+$('spectrumRange').addEventListener('change',()=>redrawAnalysis());
+for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){clearDetection();renderSessionStats();}});
+window.addEventListener('resize',()=>{if(viewName==='analysis')redrawAnalysis();});
 
 // STEP 8-4-B-01: presentation/navigation only.
 const viewLabels={measure:'リアルタイム測定',analysis:'音響分析',experiment:'実験室',records:'研究記録',settings:'設定'};
@@ -243,8 +403,8 @@ function openView(name){
   $('pageLabel').textContent=viewLabels[name];
   if(name==='analysis'){
     // Cache is a reference to the latest FFT buffer; redraw a hidden canvas on reveal.
-    $('spectrumStatus').textContent=lastSpectrum?'直近のスペクトル（相対レベル）':'マイク測定を開始するとスペクトルを表示します。';
-    requestAnimationFrame(()=>{if(viewName==='analysis'&&lastSpectrum)draw(lastSpectrum.data,lastSpectrum.rate,lastSpectrum.n);});
+    $('spectrumStatus').textContent=lastSpectrum?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'マイク測定を開始するとスペクトルを表示します。';
+    requestAnimationFrame(()=>{if(viewName==='analysis')redrawAnalysis();});
   }
   window.scrollTo({top:0,behavior:'auto'});
 }

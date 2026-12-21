@@ -1,13 +1,145 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102523"><meta name="apple-mobile-web-app-capable" content="yes"><title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css"></head><body><main>
-<header><div class="eyebrow">PERSONAL ACOUSTIC RESEARCH · DEV</div><h1>Whistle Lab DEV</h1><p class="muted">検証専用：本番の研究記録を入力しないでください。</p></header>
-<section class="panel"><div class="spread"><h2>01 / リアルタイム測定</h2><span class="tag" id="state">停止中</span></div><div class="center"><div class="muted">最強ピークの音名候補</div><div id="note" class="primary">—</div><p id="freq">— Hz</p><p id="cent" class="muted">— cent</p></div>
-<div class="controls"><button class="main" id="start">マイク開始</button><button id="stop" disabled>停止</button><button id="capture" disabled>測定値を記録欄へ</button></div><p class="status" id="status" role="status">HTTPSのページでマイクを許可してください。</p>
-<div class="grid"><div><label for="ref">基準ピッチ A4 (Hz)</label><select id="ref"><option>440</option><option>442</option><option>441</option><option>432</option></select></div><div><label for="range">検出周波数範囲</label><select id="range"><option value="200,12000">200–12,000 Hz</option><option value="300,1500">300–1,500 Hz</option><option value="1000,4500">1,000–4,500 Hz</option><option value="3000,12000">3,000–12,000 Hz</option></select></div></div>
-<div class="grid" style="margin-top:12px"><div class="metric"><small>入力レベル（RMS）</small><b id="level">—</b><small>dBFS / 音圧ではない</small></div><div class="metric"><small>FFTピーク探索上限</small><b id="limit">—</b><small>Hz</small></div><div class="metric"><small>今回の最低ピーク候補</small><b id="min">—</b></div><div class="metric"><small>今回の最高ピーク候補</small><b id="max">—</b></div></div>
-<label>スペクトル（相対レベル）</label><canvas id="spectrum" aria-label="周波数スペクトル"></canvas><p class="muted">最も強い周波数の簡易検出です。倍音・雑音・他の音を誤検出する場合があります。音域の確定値ではありません。</p><p class="muted" id="config"></p></section>
-<section class="panel"><h2>02 / 研究記録</h2><p class="muted">測定結果と身体感覚を同じ記録に残す。手動入力も可能。</p><form id="form"><label for="title">研究名・目標音</label><input id="title" required maxlength="120" placeholder="例：E7の透明感・下顎後退型"><div class="grid"><div><label for="manual">周波数（Hz・任意）</label><input id="manual" type="number" min="1" max="30000" step="any" placeholder="2637"></div><div><label for="distance">測定距離（cm・任意）</label><input id="distance" type="number" min="0.1" step="any" value="3"></div></div><div class="grid"><div><label for="jaw">下顎（自己申告）</label><select id="jaw"><option>未記録</option><option>通常</option><option>後退</option><option>前進</option><option>下降</option></select></div><div><label for="tongue">舌（自己申告）</label><select id="tongue"><option>未記録</option><option>前方</option><option>中央</option><option>後方</option><option>その他</option></select></div></div><label for="memo">身体感覚・音質・仮説・その他</label><textarea id="memo" placeholder="事実と仮説を区別して記録"></textarea><p class="muted" id="captured">マイク測定値の添付なし</p><div class="controls"><button type="submit" class="main">研究記録を保存</button><button type="button" id="clearCapture">測定値を外す</button></div><p class="status" id="saveStatus" role="status"></p></form></section>
-<section class="panel"><div class="spread"><h2>03 / 保存済み研究</h2><span id="count" class="tag">0件</span></div><div class="controls"><button id="export">JSONバックアップ</button><button id="importButton">復元・追加</button><input type="file" id="importFile" accept=".json,application/json" hidden style="display:none"></div><p class="muted">記録は現在のブラウザ内にのみ保存。履歴・サイトデータ削除などに備えて定期的に書き出してください。録音の保存機能はまだありません。</p><div id="entries"></div></section>
-<footer class="muted">Whistle Lab DEV · ネットへの録音・研究データ送信なし · 未校正の研究用試作品</footer></main>
-<script src="app.js"></script></body></html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B1320">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Whistle Lab DEV</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app-shell">
+  <header class="app-header">
+    <div>
+      <h1>Whistle<span>Lab</span></h1>
+      <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
+    </div>
+    <span class="dev-tag" aria-label="検証専用">DEV</span>
+  </header>
+  <main>
+    <section id="view-measure" class="view" aria-label="測定">
+      <div class="panel pitch-panel">
+        <div class="spread">
+          <h2>最強ピークの音名候補</h2>
+          <span class="tag" id="state">停止中</span>
+        </div>
+        <div class="center">
+          <div id="note" class="primary">—</div>
+          <p id="freq" class="frequency">— Hz</p>
+          <p id="cent" class="deviation">— cent</p>
+        </div>
+        <div class="pitch-scale" aria-label="セント目盛り">
+          <div class="pitch-ticks" aria-hidden="true"></div><span id="pitchIndicator" class="pitch-indicator" aria-hidden="true" hidden></span>
+          <div class="pitch-scale-labels"><span>−50</span><span>0</span><span>+50</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>入力レベル（RMS）</h2><span class="metric-inline"><b id="level">—</b> <small>dBFS</small></span></div>
+        <p class="muted">入力の相対レベル。校正された音圧ではありません。</p>
+        <p class="status" id="status" role="status">HTTPSのページでマイクを許可してください。</p>
+      </div>
+      <div class="grid">
+        <div class="metric panel"><small>今回の最低ピーク候補</small><b id="min">—</b></div>
+        <div class="metric panel"><small>今回の最高ピーク候補</small><b id="max">—</b></div>
+      </div>
+      <div class="controls measure-actions">
+        <button class="main" id="start" type="button">マイク開始</button>
+        <button id="stop" type="button" disabled>停止</button>
+        <button id="capture" type="button" disabled>測定値を記録欄へ</button>
+      </div>
+      <div class="controls quick-links">
+        <button type="button" data-view="analysis">スペクトルを見る</button>
+        <button type="button" data-view="settings">測定条件</button>
+      </div>
+      <p class="muted footnote">最強ピークの簡易検出です。倍音・雑音・他の音を誤検出する場合があります。音域の確定値ではありません。</p>
+    </section>
+    <section id="view-analysis" class="view" aria-label="分析" hidden>
+      <div class="panel">
+        <div class="spread"><h2>周波数スペクトル</h2><span class="tag">FFT</span></div>
+        <canvas id="spectrum" aria-label="周波数スペクトル（相対レベル）"></canvas>
+        <p class="muted" id="spectrumStatus">マイク測定を開始するとスペクトルを表示します。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>
+        <p class="muted">基音・倍音の判別や能力評価は未実装です。</p>
+      </div>
+      <div class="controls"><button class="main" type="button" data-view="measure">測定画面へ</button></div>
+    </section>
+    <section id="view-experiment" class="view" aria-label="実験" hidden>
+      <div class="panel">
+        <div class="spread"><h2>研究条件・記録</h2><span class="tag">手動記録</span></div>
+        <p class="muted">測定結果と身体感覚を同じ記録に残す。手動入力も可能。</p>
+        <form id="form">
+          <label for="title">研究名・目標音</label>
+          <input id="title" required maxlength="120" placeholder="例：E7の透明感・下顎後退型">
+          <div class="grid">
+            <div><label for="manual">周波数（Hz・任意）</label><input id="manual" type="number" min="1" max="30000" step="any" placeholder="2637"></div>
+            <div><label for="distance">測定距離（cm・任意）</label><input id="distance" type="number" min="0.1" step="any" value="3"></div>
+          </div>
+          <div class="grid">
+            <div><label for="jaw">下顎（自己申告）</label><select id="jaw"><option>未記録</option><option>通常</option><option>後退</option><option>前進</option><option>下降</option></select></div>
+            <div><label for="tongue">舌（自己申告）</label><select id="tongue"><option>未記録</option><option>前方</option><option>中央</option><option>後方</option><option>その他</option></select></div>
+          </div>
+          <label for="memo">身体感覚・音質・仮説・その他</label>
+          <textarea id="memo" placeholder="事実と仮説を区別して記録"></textarea>
+          <p class="capture-status" id="captured">マイク測定値の添付なし</p>
+          <div class="controls">
+            <button type="submit" class="main">研究記録を保存</button>
+            <button type="button" id="clearCapture">測定値を外す</button>
+          </div>
+          <p class="status" id="saveStatus" role="status"></p>
+        </form>
+      </div>
+      <div class="controls"><button type="button" data-view="records">保存済み研究を見る</button></div>
+      <p class="muted footnote">自動実験・基準音生成は次工程で実装予定。</p>
+    </section>
+    <section id="view-records" class="view" aria-label="記録" hidden>
+      <div class="panel">
+        <div class="spread"><h2>保存済み研究</h2><span id="count" class="tag">0件</span></div>
+        <div id="entries"></div>
+      </div>
+      <div class="panel">
+        <h2>データ管理</h2>
+        <div class="controls">
+          <button id="export" type="button">JSONバックアップ</button>
+          <button id="importButton" type="button">復元・追加</button>
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
+        </div>
+        <p class="status" id="recordStatus" role="status" aria-live="polite"></p>
+        <p class="muted">記録は現在のブラウザ内にのみ保存。履歴・サイトデータ削除などに備えて定期的に書き出してください。</p>
+        <p class="muted">録音の保存機能はまだありません。</p>
+      </div>
+    </section>
+    <section id="view-settings" class="view" aria-label="設定" hidden>
+      <div class="panel">
+        <h2>測定条件</h2>
+        <label for="ref">基準ピッチ A4 (Hz)</label>
+        <select id="ref"><option>440</option><option>442</option><option>441</option><option>432</option></select>
+        <label for="range">検出周波数範囲</label>
+        <select id="range"><option value="200,12000">200–12,000 Hz</option><option value="300,1500">300–1,500 Hz</option><option value="1000,4500">1,000–4,500 Hz</option><option value="3000,12000">3,000–12,000 Hz</option></select>
+      </div>
+      <div class="panel">
+        <h2>測定環境</h2>
+        <p class="muted" id="config">マイクを開始すると機器情報を表示します。</p>
+      </div>
+      <div class="panel">
+        <h2>外観</h2>
+        <div class="theme-sample"><span class="theme-dot"></span><div><b>研究室（デザインB）</b><small>角丸 4px / 余白 12px / flat</small></div></div>
+        <p class="muted">テーマ・表示項目・レイアウトの変更機能は次工程で実装予定。</p>
+      </div>
+      <p class="muted footnote">Whistle Lab DEV · 検証専用 · 未校正の研究用試作品。ネットへの録音・研究データ送信なし。</p>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="メインメニュー">
+    <button type="button" data-view="measure" aria-controls="view-measure" aria-current="page"><span class="nav-icon" aria-hidden="true">∿</span><span>測定</span></button>
+    <button type="button" data-view="analysis" aria-controls="view-analysis"><span class="nav-icon bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>分析</span></button>
+    <button type="button" data-view="experiment" aria-controls="view-experiment"><span class="nav-icon" aria-hidden="true">△</span><span>実験</span></button>
+    <button type="button" data-view="records" aria-controls="view-records"><span class="nav-icon" aria-hidden="true">▤</span><span>記録</span></button>
+    <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
+  </nav>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

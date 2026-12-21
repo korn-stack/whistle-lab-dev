@@ -83,6 +83,7 @@ function showQuality(q){
 }
 function clearDetection(){
   current=null;stable=0;previous=0;
+  setAcoustic(null);
   breakRun();
   $('hold').disabled=true;
   $('capture').disabled=true;
@@ -221,6 +222,7 @@ function setHold(value){
 function resetAnalysis(){
   if(held)setHold(false);
   session=newSession();lastSpectrum=null;historyView.clock=null;historyView.lastDraw=-Infinity;
+  resetAcoustic();
   $('spectrumStatus').textContent='マイク測定を開始するとスペクトルを表示します。';
   renderSessionStats();redrawAnalysis();
 }
@@ -333,9 +335,165 @@ function drawHistory(){
   }
   c.stroke();
 }
+// STEP 8-4-E-01. Secondary, read-only spectrum interpretation; never substitutes for peakOf().
+const ACOUSTIC_MIN=200,ACOUSTIC_MAX=20000,HARMONIC_COUNT=8;
+let acousticResult=null,spectrogramFrames=[],spectrogramCanvas=null;
+function harmonicTolerance(hz,step){return Math.max(1.8*step,hz*.003);}
+function spectralPeaks(data,rate,n,anchor,profile){
+  const step=rate/n,first=Math.max(1,Math.ceil(ACOUSTIC_MIN/step)),last=Math.min(data.length-2,Math.floor(ACOUSTIC_MAX/step));
+  const threshold=Math.max(-115,anchor.peakDb-50),peaks=[];
+  const ambient=profile&&profile.rate===rate&&profile.n===n&&profile.bins?.length===data.length?profile:null;
+  for(let i=first;i<=last;i++){
+    const p=data[i],l=finiteDb(data[i-1]),r=finiteDb(data[i+1]);
+    if(!Number.isFinite(p)||p<threshold||p<l||p<r||(p===l&&p===r))continue;
+    if((p===l&&finiteDb(data[i-2])===p)||(p===r&&finiteDb(data[i+2])===p))continue;
+    const local=[];for(let d=3;d<=6;d++){if(i-d>=0)local.push(finiteDb(data[i-d]));if(i+d<data.length)local.push(finiteDb(data[i+d]));}
+    if(p-median(local)<7)continue;
+    if(ambient&&p-Math.max(ambient.bins[i-1],ambient.bins[i],ambient.bins[i+1])<6)continue;
+    const denom=l-2*p+r,shift=denom!==0?Math.max(-.5,Math.min(.5,.5*(l-r)/denom)):0;
+    const hz=(i+shift)*step;
+    if(hz>=ACOUSTIC_MIN&&hz<=ACOUSTIC_MAX)peaks.push({hz,db:p,bin:i});
+  }
+  // Keep the original selected peak in this *separate* analysis, even if thresholds differ.
+  if(!peaks.some(p=>Math.abs(p.hz-anchor.hz)<=step))
+    peaks.push({hz:anchor.hz,db:anchor.peakDb,bin:Math.round(anchor.hz/step)});
+  const selected=peaks.find(p=>Math.abs(p.hz-anchor.hz)<=step);
+  const top=peaks.sort((a,b)=>b.db-a.db).slice(0,64);
+  if(selected&&!top.includes(selected)){top.pop();top.push(selected);}
+  return top;
+}
+function acousticAnalysis(data,rate,n,anchor,range,profile=null){
+  if(!anchor||!Number.isFinite(anchor.hz)||anchor.hz<=0||!Number.isFinite(anchor.peakDb)||!data?.length||!(rate>0&&n>0))return null;
+  const step=rate/n,limit=Math.min(ACOUSTIC_MAX,(data.length-2)*step),min=Math.max(ACOUSTIC_MIN,range[0]),max=Math.min(limit,range[1]);
+  if(anchor.hz<min||anchor.hz>max)return null;
+  const peaks=spectralPeaks(data,rate,n,anchor,profile);
+  const anchorPeak=peaks.find(p=>Math.abs(p.hz-anchor.hz)<=step)||{hz:anchor.hz,db:anchor.peakDb,bin:Math.round(anchor.hz/step)};
+  const match=(target)=>peaks.reduce((best,p)=>Math.abs(p.hz-target)<=harmonicTolerance(target,step)&&(!best||Math.abs(p.hz-target)<Math.abs(best.hz-target))?p:best,null);
+  const candidates=[anchorPeak];
+  // Require a measured lower peak, not an invented subharmonic in a single tone.
+  for(const p of peaks){
+    if(p.hz<min||p.hz>=anchor.hz-step||p.db<anchor.peakDb-30)continue;
+    const order=Math.round(anchor.hz/p.hz);
+    if(order>=2&&order<=HARMONIC_COUNT&&Math.abs(anchor.hz-order*p.hz)<=harmonicTolerance(anchor.hz,step)*1.5)candidates.push(p);
+  }
+  const scored=candidates.map(p=>{
+    const matches=Array.from({length:HARMONIC_COUNT},(_,i)=>(i+1)*p.hz<=limit?match((i+1)*p.hz):null);
+    // Prefer multiple measured integer-related peaks; if tied, prefer stronger fundamental.
+    const evidence=matches.filter(m=>m&&m.db>=anchor.peakDb-35).length;
+    return {p,matches,evidence};
+  }).sort((a,b)=>b.evidence-a.evidence||b.p.db-a.p.db);
+  const best=scored[0],fund=best.p;
+  const rows=Array.from({length:HARMONIC_COUNT},(_,i)=>{
+    const target=(i+1)*fund.hz,available=target<=limit;
+    const m=available?(i===0?fund:best.matches[i]):null;
+    return {order:i+1,target,available,peak:m,relativeDb:m?m.db-fund.db:null};
+  });
+  // Approximate spectral power partition. Integrate +/-3 bins around detected harmonics.
+  // All remaining bins include noise, leakage, harmonics beyond H8, and unrelated tones.
+  const first=Math.max(1,Math.ceil(ACOUSTIC_MIN/step)),last=Math.min(data.length-1,Math.floor(limit/step));
+  const mask=new Uint8Array(data.length);
+  for(const row of rows)if(row.peak){
+    for(let i=Math.max(first,row.peak.bin-3);i<=Math.min(last,row.peak.bin+3);i++)if(!mask[i])mask[i]=row.order===1?1:2;
+  }
+  let fundamentalPower=0,harmonicPower=0,otherPower=0;
+  for(let i=first;i<=last;i++){
+    const db=data[i],power=Number.isFinite(db)?10**(finiteDb(db)/10):0;
+    if(mask[i]===1)fundamentalPower+=power;else if(mask[i]===2)harmonicPower+=power;else otherPower+=power;
+  }
+  const total=fundamentalPower+harmonicPower+otherPower;
+  const ratios=total>0?[fundamentalPower,harmonicPower,otherPower].map(x=>100*x/total):null;
+  const unrelated=peaks.filter(p=>p.db>=anchor.peakDb-15&&!rows.some(row=>row.peak&&Math.abs(row.peak.hz-p.hz)<=step)).length;
+  const harmonicCount=rows.slice(1).filter(r=>r.peak).length;
+  return {fund,rows,ratios,limit,harmonicCount,unrelated,anchorHz:anchor.hz};
+}
+function renderAcoustic(){
+  const r=acousticResult;
+  $('fundamentalCandidate').textContent=r?noteOf(r.fund.hz,Number($('ref').value)).name+' / '+r.fund.hz.toFixed(1)+' Hz':'—';
+  $('harmonicStatus').textContent=!r?'ピークを検出すると表示します。':r.harmonicCount===0?'単一ピーク候補。基音か倍音かは確定できません。':r.unrelated?'整数倍の成分と他の強いピークがあります。複数音の可能性があります。':'整数倍の成分を検出しました（基音・倍音の候補）。';
+  for(let i=1;i<=HARMONIC_COUNT;i++){
+    const row=r?.rows[i-1];
+    $('harmHz'+i).textContent=!row?'—':!row.available?'範囲外':row.peak?row.peak.hz.toFixed(1)+' Hz':'未検出';
+    $('harmDb'+i).textContent=row?.peak?(row.relativeDb>0?'+':'')+row.relativeDb.toFixed(1)+' dB':'—';
+  }
+  for(const [i,id] of ['fundPower','harmPower','otherPower'].entries())$(id).textContent=r?.ratios?r.ratios[i].toFixed(1)+'%':'—';
+  $('acousticBand').textContent=r?'200–'+Math.floor(r.limit).toLocaleString('ja-JP')+' Hz':'200–20,000 Hz（上限は機器依存）';
+}
+function setAcoustic(result){if(!result&&!acousticResult)return;acousticResult=result;if(viewName==='analysis')renderAcoustic();}
+function resetAcoustic(){acousticResult=null;spectrogramFrames=[];if(viewName==='analysis'){renderAcoustic();drawSpectrogram();}}
+function collectSpectrogram(t,data,rate,n){
+  // Quantized relative levels only. No waveform/audio recording or persistent storage.
+  const bins=new Uint8Array(Math.min(data.length,Math.floor(ACOUSTIC_MAX*n/rate)+1));
+  for(let i=0;i<bins.length;i++)bins[i]=Math.round(Math.max(0,Math.min(120,finiteDb(data[i])+120)));
+  spectrogramFrames.push({t,step:rate/n,bins,column:null,columnKey:''});
+  spectrogramFrames=spectrogramFrames.filter(f=>f.t>=t-30000).slice(-310);
+}
+const heatStops=[[0,9,18,31],[.25,49,38,105],[.5,143,55,108],[.75,231,121,67],[1,252,235,134]];
+function heatColor(db){
+  const v=Math.max(0,Math.min(1,(db+100)/80));
+  let i=1;while(i<heatStops.length-1&&v>heatStops[i][0])i++;
+  const a=heatStops[i-1],b=heatStops[i],q=(v-a[0])/(b[0]-a[0]);
+  return [1,2,3].map(j=>Math.round(a[j]+q*(b[j]-a[j])));
+}
+const heatPalette=Array.from({length:121},(_,i)=>heatColor(i-120));
+function specColumn(frame,limit,rows){
+  const key=limit+':'+rows;if(frame.columnKey===key)return frame.column;
+  const col=new Uint8Array(rows);
+  for(let r=0;r<rows;r++){
+    const a=Math.max(0,Math.floor(r*limit/rows/frame.step));
+    const b=Math.min(frame.bins.length-1,Math.ceil((r+1)*limit/rows/frame.step)-1);
+    let v=0;for(let i=a;i<=Math.max(a,b)&&i<frame.bins.length;i++)v=Math.max(v,frame.bins[i]);
+    col[rows-1-r]=v;
+  }
+  frame.columnKey=key;frame.column=col;return col;
+}
+function spectrogramPixels(frames,end,seconds,limit,rows,cols){
+  const data=new Uint8ClampedArray(rows*cols*4),begin=end-seconds*1000;
+  let i=0;
+  for(let x=0;x<cols;x++){
+    const t=begin+(x+.5)*seconds*1000/cols;
+    while(i+1<frames.length&&Math.abs(frames[i+1].t-t)<Math.abs(frames[i].t-t))i++;
+    const f=frames[i],col=f&&Math.abs(f.t-t)<=100?specColumn(f,limit,rows):null;
+    for(let y=0;y<rows;y++){
+      const dst=(y*cols+x)*4,color=col?heatPalette[col[y]]:[5,10,18];
+      data[dst]=color[0];data[dst+1]=color[1];data[dst+2]=color[2];data[dst+3]=255;
+    }
+  }
+  return data;
+}
+function drawSpectrogram(){
+  const g=graphContext('spectrogram');if(!g)return;
+  const {c,h,top,bottom,left,right,line}=g;
+  const seconds=Number($('specSeconds').value)===30?30:10;
+  const f=spectrogramFrames[spectrogramFrames.length-1];
+  const requested=Number($('specLimit').value)||12000;
+  const limit=f?Math.min(requested,(f.bins.length-1)*f.step):requested;
+  $('spectrogramStatus').textContent=!f?'マイク入力の周波数成分を色で表示します。':held?'ホールド中のスペクトログラム。':'直近'+seconds+'秒。暗い空白は未取得区間。';
+  if(f&&limit>0){
+    const cols=seconds*10,rows=192;
+    if(!spectrogramCanvas)spectrogramCanvas=document.createElement('canvas');
+    if(spectrogramCanvas.width!==cols)spectrogramCanvas.width=cols;
+    if(spectrogramCanvas.height!==rows)spectrogramCanvas.height=rows;
+    const off=spectrogramCanvas.getContext('2d');
+    const img=off.createImageData(cols,rows);
+    img.data.set(spectrogramPixels(spectrogramFrames,f.t,seconds,limit,rows,cols));
+    off.putImageData(img,0,0);
+    c.imageSmoothingEnabled=false;c.drawImage(spectrogramCanvas,left,top,right-left,bottom-top);
+  }
+  c.lineWidth=1;c.strokeStyle=line;
+  for(let i=0;i<=4;i++){
+    const y=bottom-(bottom-top)*i/4,freq=limit*i/4;
+    c.fillText(freq>=1000?Number((freq/1000).toFixed(1))+'k':Math.round(freq),3,y+3);
+  }
+  c.beginPath();c.moveTo(left,top);c.lineTo(left,bottom);c.lineTo(right,bottom);c.stroke();
+  for(let i=0;i<=3;i++){
+    const x=left+(right-left)*i/3,sec=-seconds+i*seconds/3;
+    c.fillText(i===3?'0 s':Number(sec.toFixed(1))+' s',Math.min(x,right-22),h-7);
+  }
+}
+
 function redrawAnalysis(){
   if(lastSpectrum)drawSpectrum();else graphContext('spectrum');
-  drawHistory();
+  drawHistory();renderAcoustic();drawSpectrogram();
 }
 async function start(){
   if(active)return;
@@ -371,9 +529,12 @@ async function start(){
       $('level').textContent=rms.toFixed(1);
       $('limit').textContent=Math.floor(Math.min(max,ctx.sampleRate/2-ctx.sampleRate/an.fftSize));
       draw(bins,ctx.sampleRate,an.fftSize);
+      collectSpectrogram(t,bins,ctx.sampleRate,an.fftSize);
+      if(viewName==='analysis')drawSpectrogram();
       if(noiseTrial){clearDetection();trackFrame(t,null);collectNoise(bins,rms);return;}
       const p=peakOf(bins,ctx.sampleRate,an.fftSize,min,max,{sensitivity,rms,ambient:ambientProfile,previousHz:previous});
       if(!p){clearDetection();trackFrame(t,null);return;}
+      setAcoustic(acousticAnalysis(bins,ctx.sampleRate,an.fftSize,p,[min,max],ambientProfile));
       const ref=Number($('ref').value),note=noteOf(p.hz,ref);
       // Preserve existing capture keys and v1 JSON layout; confidence/calibration is session-only.
       current={hz:p.hz,peakDb:p.peakDb,...note,rmsDbfs:rms,referenceHz:ref,sampleRate:ctx.sampleRate,fftSize:an.fftSize,settings:actual,range:[min,max],measuredAt:new Date().toISOString(),method:'filtered spectral peak v2'};
@@ -438,6 +599,7 @@ resetNoiseUi();
 showQuality(detectionConfidence(null,0,sensitivity));
 $('hold').addEventListener('click',()=>setHold(!held));
 $('spectrumRange').addEventListener('change',()=>redrawAnalysis());
+for(const id of ['specSeconds','specLimit'])$(id).addEventListener('change',drawSpectrogram);
 for(const id of ['historySeconds','historyFps'])$(id).addEventListener('change',updateHistoryControls);
 for(const id of ['historySmooth','historyWidth'])$(id).addEventListener('input',updateHistoryControls);
 for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){clearDetection();renderSessionStats();}});

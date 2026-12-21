@@ -124,8 +124,49 @@
         <p class="muted">これらの分析結果はセッション内のみ。研究記録の保存形式は従来通りです。</p>
       </div>
       <div class="panel">
+        <div class="spread"><h2>基音・倍音分析</h2><small>ピーク候補</small></div>
+        <div class="stat"><small>基音候補</small><b id="fundamentalCandidate">—</b></div>
+        <p class="muted" id="harmonicStatus">ピークを検出すると表示します。</p>
+        <table class="harmonic-table">
+          <thead><tr><th scope="col">成分</th><th scope="col">検出周波数</th><th scope="col">基音との差</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">H1</th><td id="harmHz1">—</td><td id="harmDb1">—</td></tr>
+            <tr><th scope="row">H2</th><td id="harmHz2">—</td><td id="harmDb2">—</td></tr>
+            <tr><th scope="row">H3</th><td id="harmHz3">—</td><td id="harmDb3">—</td></tr>
+            <tr><th scope="row">H4</th><td id="harmHz4">—</td><td id="harmDb4">—</td></tr>
+            <tr><th scope="row">H5</th><td id="harmHz5">—</td><td id="harmDb5">—</td></tr>
+            <tr><th scope="row">H6</th><td id="harmHz6">—</td><td id="harmDb6">—</td></tr>
+            <tr><th scope="row">H7</th><td id="harmHz7">—</td><td id="harmDb7">—</td></tr>
+            <tr><th scope="row">H8</th><td id="harmHz8">—</td><td id="harmDb8">—</td></tr>
+          </tbody>
+        </table>
+        <p class="muted">H1＝基音候補、H2〜H8＝整数倍の成分候補。実際に観測できたピークから推定します。別の音や倍音を基音と誤認する場合があります。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>倍音・ノイズ分析</h2><small>相対スペクトルパワー</small></div>
+        <div class="stat"><small>基音周辺の割合</small><b id="fundPower">—</b></div>
+        <div class="grid analysis-metrics">
+          <div class="stat"><small>倍音周辺の割合（H2〜H8）</small><b id="harmPower">—</b></div>
+          <div class="stat"><small>その他成分・雑音候補</small><b id="otherPower">—</b></div>
+        </div>
+        <small id="acousticBand">200–20,000 Hz（上限は機器依存）</small>
+        <p class="muted">補正前のFFTから検出ピーク周辺を集計した目安です。その他には背景音・息・漏れ成分・H9以上なども含まれます。校正済みのTHD、SNR、音圧ではありません。</p>
+      </div>
+      <div class="panel">
+        <div class="spread"><h2>スペクトログラム</h2><small>時間 × 周波数</small></div>
+        <div class="grid">
+          <div><label for="specSeconds">表示時間</label><select id="specSeconds"><option value="10">10秒</option><option value="30">30秒</option></select></div>
+          <div><label for="specLimit">周波数上限（Hz）</label><select id="specLimit"><option value="12000">12,000</option><option value="3000">3,000</option><option value="6000">6,000</option><option value="20000">20,000</option></select></div>
+        </div>
+        <canvas id="spectrogram" aria-label="スペクトログラム：横軸は時間、縦軸は周波数、色は相対レベル"></canvas>
+        <div class="spec-color" aria-hidden="true"></div>
+        <div class="range-labels"><small>−100 dB 以下</small><small>−20 dB 以上</small></div>
+        <p class="muted" id="spectrogramStatus">マイク入力の周波数成分を色で表示します。</p>
+        <p class="muted">直近最大30秒のFFT表示。音声録音ではありません。マイク停止後は直近の表示を保持し、次の開始・ページ終了で消去されます。</p>
+      </div>
+      <div class="panel">
         <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>
-        <p class="muted">基音・倍音の判別や能力評価は未実装です。雑音測定は測定タブで行えます。</p>
+        <p class="muted">能力評価は未実装です。基音・倍音分析は上の項目で、環境雑音測定は測定タブで行えます。</p>
       </div>
       <div class="controls"><button class="main" type="button" data-view="measure">測定画面へ</button></div>
     </section>

@@ -1,6 +1,9 @@
 
 'use strict';
 const $=id=>document.getElementById(id),key='whistle-lab-dev';
+// E-001: update only changed live presentation text; calculations remain untouched.
+function setText(id,value){const el=$(id),text=String(value);if(el.textContent!==text)el.textContent=text;}
+
 let records=[],capture=null,ctx=null,stream=null,an=null,source=null,raf=0,active=false,current=null,lo=Infinity,hi=0,previous=0,stable=0,lastPaint=0;
 function noteOf(hz,ref=440){const x=69+12*Math.log2(hz/ref),n=Math.round(x);return {name:['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((n%12)+12)%12]+(Math.floor(n/12)-1),cents:(x-n)*100};}
 // STEP 8-4-C-01: software detection thresholds. Values are provisional, not calibrated SPL.
@@ -77,9 +80,9 @@ function detectionConfidence(p,stableFrames,s=50){
   return {key:'low',title:'低',detail:'ピークが弱い、またはまだ継続性を確認できません。'};
 }
 function showQuality(q){
-  $('confidence').textContent=q.title;
-  $('confidence').dataset.quality=q.key;
-  $('confidenceDetail').textContent=q.detail+' 音程精度の保証ではありません。';
+  setText('confidence',q.title);
+  if($('confidence').dataset.quality!==q.key)$('confidence').dataset.quality=q.key;
+  setText('confidenceDetail',q.detail+' 音程精度の保証ではありません。');
 }
 function clearDetection(){
   current=null;stable=0;previous=0;
@@ -87,15 +90,15 @@ function clearDetection(){
   breakRun();
   $('hold').disabled=true;
   $('capture').disabled=true;
-  $('note').textContent='—';$('freq').textContent='— Hz';$('cent').textContent='— cent';
+  setText('note','—');setText('freq','— Hz');setText('cent','— cent');
   showQuality(detectionConfidence(null,0,sensitivity));
 }
 function resetNoiseUi(){
   noiseTrial=null;ambientProfile=null;
-  $('noiseLevel').textContent='—';
+  setText('noiseLevel','—');
   $('noiseProgress').value=0;$('noiseProgress').hidden=true;
-  $('noiseStart').textContent='環境雑音を測定';$('noiseStart').disabled=!active;$('noiseReset').disabled=true;
-  $('noiseStatus').textContent=active?'口笛を止めて環境雑音を測定できます。':'マイク開始後に測定できます。';
+  setText('noiseStart','環境雑音を測定');$('noiseStart').disabled=!active;$('noiseReset').disabled=true;
+  setText('noiseStatus',active?'口笛を止めて環境雑音を測定できます。':'マイク開始後に測定できます。');
 }
 function makeNoiseTrial(rate,n){
   return {rate,n,frames:[],rms:[]};
@@ -118,8 +121,8 @@ function finishNoiseTrial(trial){
 function cancelNoise(message){
   noiseTrial=null;
   $('noiseProgress').hidden=true;$('noiseProgress').value=0;
-  $('noiseStart').textContent='環境雑音を測定';$('noiseStart').disabled=!active;$('noiseReset').disabled=!active||!ambientProfile;
-  $('noiseStatus').textContent=message;
+  setText('noiseStart','環境雑音を測定');$('noiseStart').disabled=!active;$('noiseReset').disabled=!active||!ambientProfile;
+  setText('noiseStatus',message);
 }
 function toggleNoise(){
   if(!active||!ctx||!an||held)return;
@@ -127,8 +130,8 @@ function toggleNoise(){
   noiseTrial=makeNoiseTrial(ctx.sampleRate,an.fftSize);
   clearDetection();
   $('noiseProgress').value=0;$('noiseProgress').hidden=false;
-  $('noiseStart').textContent='雑音測定を中止';$('noiseReset').disabled=true;
-  $('noiseStatus').textContent='口笛を吹かずにお待ちください（約2秒）。';
+  setText('noiseStart','雑音測定を中止');$('noiseReset').disabled=true;
+  setText('noiseStatus','口笛を吹かずにお待ちください（約2秒）。');
 }
 function collectNoise(data,rms){
   if(!noiseTrial)return;
@@ -137,13 +140,13 @@ function collectNoise(data,rms){
   if(noiseTrial.frames.length<NOISE_FRAMES)return;
   const result=finishNoiseTrial(noiseTrial);
   if(result){
-    ambientProfile=result;$('noiseLevel').textContent=result.rms.toFixed(1);
+    ambientProfile=result;setText('noiseLevel',result.rms.toFixed(1));
     cancelNoise('環境雑音を測定しました。現在の検出条件に反映します。');
   }else{
     cancelNoise(ambientProfile?'環境音の変動が大きいため、前回の測定値を維持しました。':'環境音の変動が大きいため、再測定してください。');
   }
 }
-function showStatus(s){$('status').textContent=s;}
+function showStatus(s){setText('status',s);}
 // STEP 8-4-D-01: session-only analysis. No change to persisted research data.
 const HISTORY_MS=30000, MAX_GAP_MS=250, STABLE_MS=500, STABLE_SPAN=35;
 let held=false,lastSpectrum=null;
@@ -198,32 +201,32 @@ function formatPeak(hz){
   return hz>0?noteOf(hz,Number($('ref').value)).name+' / '+hz.toFixed(1)+' Hz':'—';
 }
 function renderSessionStats(){
-  $('instantMax').textContent=formatPeak(session.instant);
-  $('stableMax').textContent=formatPeak(session.highestStable);
-  $('duration').textContent=session.start===null?'—':session.duration.toFixed(1)+' s';
-  $('longest').textContent=session.instant>0?session.longest.toFixed(1)+' s':'—';
-  $('pitchStd').textContent=session.stats?session.stats.std.toFixed(1)+' cent':'—';
-  $('pitchSpan').textContent=session.stats?session.stats.span.toFixed(1)+' cent':'—';
+  setText('instantMax',formatPeak(session.instant));
+  setText('stableMax',formatPeak(session.highestStable));
+  setText('duration',session.start===null?'—':session.duration.toFixed(1)+' s');
+  setText('longest',session.instant>0?session.longest.toFixed(1)+' s':'—');
+  setText('pitchStd',session.stats?session.stats.std.toFixed(1)+' cent':'—');
+  setText('pitchSpan',session.stats?session.stats.span.toFixed(1)+' cent':'—');
 }
 function setHold(value){
   if(value&&(!active||!current||noiseTrial))return;
   if(held===value)return;
   held=value;
-  $('hold').textContent=held?'ホールド解除':'測定値ホールド';
+  setText('hold',held?'ホールド解除':'測定値ホールド');
   $('hold').setAttribute('aria-pressed',String(held));
-  $('holdStatus').hidden=!held;
+  setText('holdStatus',held?'ホールド中：表示・集計を一時停止しています。マイクは動作中です。':'測定値ホールドで表示・集計を固定できます。');
   $('sensitivity').disabled=held;$('ref').disabled=held;$('range').disabled=held;
   $('noiseStart').disabled=!active||held;
   $('noiseReset').disabled=!active||held||!ambientProfile;
-  $('state').textContent=held?'ホールド中':active?'測定中':'停止中';
-  if(!held){clearDetection();$('level').textContent='—';}
+  setText('state',held?'ホールド中':active?'測定中':'停止中');
+  if(!held){clearDetection();setText('level','—');}
   if(viewName==='analysis')redrawAnalysis();
 }
 function resetAnalysis(){
   if(held)setHold(false);
   session=newSession();lastSpectrum=null;historyView.clock=null;historyView.lastDraw=-Infinity;
   resetAcoustic();
-  $('spectrumStatus').textContent='マイク測定を開始するとスペクトルを表示します。';
+  setText('spectrumStatus','マイク測定を開始するとスペクトルを表示します。');
   renderSessionStats();redrawAnalysis();
 }
 function graphContext(id){
@@ -246,7 +249,7 @@ function drawSpectrum(){
   const [requestedMin,requestedMax]=$('spectrumRange').value.split(',').map(Number);
   const maxAvailable=(data.length-1)*rate/n;
   const lowHz=requestedMin,highHz=Math.min(requestedMax,maxAvailable);
-  $('spectrumStatus').textContent=highHz>lowHz?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'表示範囲に測定可能な周波数がありません。';
+  setText('spectrumStatus',highHz>lowHz?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'表示範囲に測定可能な周波数がありません。');
   const g=graphContext('spectrum');if(!g||highHz<=lowHz)return;
   const {c,h,top,bottom,left,right,line,accent}=g;
   c.lineWidth=1;c.strokeStyle=line;
@@ -288,9 +291,9 @@ function updateHistoryControls(){
   historyView.fps=[10,20,30,60].includes(fps)?fps:30;
   historyView.smooth=Number.isFinite(smoothing)?Math.max(0,Math.min(90,smoothing)):65;
   historyView.width=Number.isFinite(width)?Math.max(.5,Math.min(4,width)):2;
-  $('historyTimeLabel').textContent='直近'+historyView.seconds+'秒';
-  $('historySmoothValue').textContent=historyView.smooth+'%';
-  $('historyWidthValue').textContent=historyView.width+' px';
+  setText('historyTimeLabel','直近'+historyView.seconds+'秒');
+  setText('historySmoothValue',historyView.smooth+'%');
+  setText('historyWidthValue',historyView.width+' px');
   historyView.lastDraw=-Infinity;
   if(viewName==='analysis')drawHistory();
 }
@@ -308,7 +311,7 @@ function drawHistory(){
   const series=begin===null?[]:displayHistory(session.history,historyView.smooth).filter(p=>p.t>=begin&&p.t<=end);
   const points=series.filter(p=>p.log!==null);
   const status=points.length?(held?'ホールド中。':'直近'+historyView.seconds+'秒の検出候補。線の途切れは未検出または測定中断。'):'表示範囲に検出された音程はありません。';
-  if($('historyStatus').textContent!==status)$('historyStatus').textContent=status;
+  setText('historyStatus',status);
   const g=graphContext('pitchHistory');if(!g||end===null)return;
   const {c,h,top,bottom,left,right,line,accent}=g;
   const range=$('range').value.split(',').map(Number);
@@ -408,15 +411,15 @@ function acousticAnalysis(data,rate,n,anchor,range,profile=null){
 }
 function renderAcoustic(){
   const r=acousticResult;
-  $('fundamentalCandidate').textContent=r?noteOf(r.fund.hz,Number($('ref').value)).name+' / '+r.fund.hz.toFixed(1)+' Hz':'—';
-  $('harmonicStatus').textContent=!r?'ピークを検出すると表示します。':r.harmonicCount===0?'単一ピーク候補。基音か倍音かは確定できません。':r.unrelated?'整数倍の成分と他の強いピークがあります。複数音の可能性があります。':'整数倍の成分を検出しました（基音・倍音の候補）。';
+  setText('fundamentalCandidate',r?noteOf(r.fund.hz,Number($('ref').value)).name+' / '+r.fund.hz.toFixed(1)+' Hz':'—');
+  setText('harmonicStatus',!r?'ピークを検出すると表示します。':r.harmonicCount===0?'単一ピーク候補。基音か倍音かは確定できません。':r.unrelated?'整数倍の成分と他の強いピークがあります。複数音の可能性があります。':'整数倍の成分を検出しました（基音・倍音の候補）。');
   for(let i=1;i<=HARMONIC_COUNT;i++){
     const row=r?.rows[i-1];
-    $('harmHz'+i).textContent=!row?'—':!row.available?'範囲外':row.peak?row.peak.hz.toFixed(1)+' Hz':'未検出';
-    $('harmDb'+i).textContent=row?.peak?(row.relativeDb>0?'+':'')+row.relativeDb.toFixed(1)+' dB':'—';
+    setText('harmHz'+i,!row?'—':!row.available?'範囲外':row.peak?row.peak.hz.toFixed(1)+' Hz':'未検出');
+    setText('harmDb'+i,row?.peak?(row.relativeDb>0?'+':'')+row.relativeDb.toFixed(1)+' dB':'—');
   }
-  for(const [i,id] of ['fundPower','harmPower','otherPower'].entries())$(id).textContent=r?.ratios?r.ratios[i].toFixed(1)+'%':'—';
-  $('acousticBand').textContent=r?'200–'+Math.floor(r.limit).toLocaleString('ja-JP')+' Hz':'200–20,000 Hz（上限は機器依存）';
+  for(const [i,id] of ['fundPower','harmPower','otherPower'].entries())setText(id,r?.ratios?r.ratios[i].toFixed(1)+'%':'—');
+  setText('acousticBand',r?'200–'+Math.floor(r.limit).toLocaleString('ja-JP')+' Hz':'200–20,000 Hz（上限は機器依存）');
 }
 function setAcoustic(result){if(!result&&!acousticResult)return;acousticResult=result;if(viewName==='analysis')renderAcoustic();}
 function resetAcoustic(){acousticResult=null;spectrogramFrames=[];if(viewName==='analysis'){renderAcoustic();drawSpectrogram();}}
@@ -467,7 +470,7 @@ function drawSpectrogram(){
   const f=spectrogramFrames[spectrogramFrames.length-1];
   const requested=Number($('specLimit').value)||12000;
   const limit=f?Math.min(requested,(f.bins.length-1)*f.step):requested;
-  $('spectrogramStatus').textContent=!f?'マイク入力の周波数成分を色で表示します。':held?'ホールド中のスペクトログラム。':'直近'+seconds+'秒。暗い空白は未取得区間。';
+  setText('spectrogramStatus',!f?'マイク入力の周波数成分を色で表示します。':held?'ホールド中のスペクトログラム。':'直近'+seconds+'秒。暗い空白は未取得区間。');
   if(f&&limit>0){
     const cols=seconds*10,rows=192;
     if(!spectrogramCanvas)spectrogramCanvas=document.createElement('canvas');
@@ -509,11 +512,11 @@ async function start(){
     source=ctx.createMediaStreamSource(stream);source.connect(an);
     const bins=new Float32Array(an.frequencyBinCount),wave=new Float32Array(an.fftSize);
     lo=Infinity;hi=0;lastPaint=0;resetAnalysis();clearDetection();
-    $('min').textContent=$('max').textContent='—';
-    active=true;$('stop').disabled=false;$('state').textContent='測定中';
+    setText('min','—');setText('max','—');
+    active=true;$('stop').disabled=false;setText('state','測定中');
     resetNoiseUi();
     const actual=stream.getAudioTracks()[0].getSettings?.()||{};
-    $('config').textContent=`サンプルレート ${ctx.sampleRate} Hz / FFT ${an.fftSize} / AGC: ${actual.autoGainControl??'不明'} / 雑音抑制: ${actual.noiseSuppression??'不明'} / エコー除去: ${actual.echoCancellation??'不明'}`;
+    setText('config',`サンプルレート ${ctx.sampleRate} Hz / FFT ${an.fftSize} / AGC: ${actual.autoGainControl??'不明'} / 雑音抑制: ${actual.noiseSuppression??'不明'} / エコー除去: ${actual.echoCancellation??'不明'}`);
     showStatus('音を入力してください。');
     function tick(t){
       if(!active)return;
@@ -526,8 +529,8 @@ async function start(){
       let sum=0;for(const x of wave)sum+=x*x;
       const rms=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/wave.length)));
       const [min,max]=$('range').value.split(',').map(Number);
-      $('level').textContent=rms.toFixed(1);
-      $('limit').textContent=Math.floor(Math.min(max,ctx.sampleRate/2-ctx.sampleRate/an.fftSize));
+      setText('level',rms.toFixed(1));
+      setText('limit',Math.floor(Math.min(max,ctx.sampleRate/2-ctx.sampleRate/an.fftSize)));
       draw(bins,ctx.sampleRate,an.fftSize);
       collectSpectrogram(t,bins,ctx.sampleRate,an.fftSize);
       if(viewName==='analysis')drawSpectrogram();
@@ -538,9 +541,9 @@ async function start(){
       const ref=Number($('ref').value),note=noteOf(p.hz,ref);
       // Preserve existing capture keys and v1 JSON layout; confidence/calibration is session-only.
       current={hz:p.hz,peakDb:p.peakDb,...note,rmsDbfs:rms,referenceHz:ref,sampleRate:ctx.sampleRate,fftSize:an.fftSize,settings:actual,range:[min,max],measuredAt:new Date().toISOString(),method:'filtered spectral peak v2'};
-      $('note').textContent=note.name;
-      $('freq').textContent=p.hz.toFixed(1)+' Hz';
-      $('cent').textContent=(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent';
+      setText('note',note.name);
+      setText('freq',p.hz.toFixed(1)+' Hz');
+      setText('cent',(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent');
       $('capture').disabled=false;
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
@@ -550,8 +553,8 @@ async function start(){
       trackFrame(t,p.hz,quality.key);
       if(stable>=3){
         lo=Math.min(lo,p.hz);hi=Math.max(hi,p.hz);
-        $('min').textContent=noteOf(lo,ref).name+' / '+lo.toFixed(0)+'Hz';
-        $('max').textContent=noteOf(hi,ref).name+' / '+hi.toFixed(0)+'Hz';
+        setText('min',noteOf(lo,ref).name+' / '+lo.toFixed(0)+'Hz');
+        setText('max',noteOf(hi,ref).name+' / '+hi.toFixed(0)+'Hz');
       }
     }
     raf=requestAnimationFrame(tick);
@@ -564,8 +567,8 @@ async function stop(){
   try{source?.disconnect();await ctx?.close();}catch{}
   stream=ctx=an=source=null;
   clearDetection();
-  $('start').disabled=false;$('stop').disabled=true;$('state').textContent='停止中';
-  $('level').textContent='—';
+  $('start').disabled=false;$('stop').disabled=true;setText('state','停止中');
+  setText('level','—');
   cancelNoise(ambientProfile?'前回の測定値（次回マイク開始時に解除）':'マイク開始後に測定できます。');
   ambientProfile=null;
   showStatus('停止しました。');
@@ -589,12 +592,12 @@ window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(t=>t.stop())
 // Sensitivity and ambient calibration are session settings, not research storage.
 $('sensitivity').addEventListener('input',()=>{
   sensitivity=clampSensitivity($('sensitivity').value);
-  $('sensitivityValue').textContent=sensitivity+'%';
+  setText('sensitivityValue',sensitivity+'%');
   stable=0;previous=0;
   if(!noiseTrial&&!held)clearDetection();
 });
 $('noiseStart').addEventListener('click',toggleNoise);
-$('noiseReset').addEventListener('click',()=>{if(!active||noiseTrial||held)return;resetNoiseUi();clearDetection();$('noiseStatus').textContent='雑音補正を解除しました。必要に応じて再測定してください。';});
+$('noiseReset').addEventListener('click',()=>{if(!active||noiseTrial||held)return;resetNoiseUi();clearDetection();setText('noiseStatus','雑音補正を解除しました。必要に応じて再測定してください。');});
 resetNoiseUi();
 showQuality(detectionConfidence(null,0,sensitivity));
 $('hold').addEventListener('click',()=>setHold(!held));
@@ -616,10 +619,10 @@ function openView(name){
     if(b.dataset.view===name)b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   }
-  $('pageLabel').textContent=viewLabels[name];
+  setText('pageLabel',viewLabels[name]);
   if(name==='analysis'){
     // Cache is a reference to the latest FFT buffer; redraw a hidden canvas on reveal.
-    $('spectrumStatus').textContent=lastSpectrum?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'マイク測定を開始するとスペクトルを表示します。';
+    setText('spectrumStatus',lastSpectrum?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'マイク測定を開始するとスペクトルを表示します。');
     requestAnimationFrame(()=>{if(viewName==='analysis')redrawAnalysis();});
   }
   window.scrollTo({top:0,behavior:'auto'});
@@ -635,9 +638,10 @@ syncSaveStatus();
 // The tuning needle only presents the existing cent result; it does not alter detection.
 const syncPitchIndicator=()=>{
   const marker=$('pitchIndicator');
-  if(!current||!Number.isFinite(current.cents)){marker.hidden=true;return;}
-  marker.style.left=Math.max(0,Math.min(100,50+current.cents))+'%';
-  marker.hidden=false;
+  if(!current||!Number.isFinite(current.cents)){if(!marker.hidden)marker.hidden=true;return;}
+  const left=Math.max(0,Math.min(100,50+current.cents))+'%';
+  if(marker.style.left!==left)marker.style.left=left;
+  if(marker.hidden)marker.hidden=false;
 };
 const pitchObserver=new MutationObserver(syncPitchIndicator);
 pitchObserver.observe($('cent'),{subtree:true,childList:true,characterData:true});

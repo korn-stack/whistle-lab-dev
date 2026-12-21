@@ -52,7 +52,7 @@
         <button id="hold" type="button" aria-pressed="false" disabled>測定値ホールド</button>
         <button id="capture" type="button" disabled>測定値を記録欄へ</button>
       </div>
-      <p class="status" id="holdStatus" role="status" hidden>ホールド中：表示・集計を一時停止しています。マイクは動作中です。</p>
+      <p class="status" id="holdStatus" role="status">測定値ホールドで表示・集計を固定できます。</p>
       <div class="panel">
         <div class="spread"><h2><label class="inline-label" for="sensitivity">検出感度</label></h2><strong class="accent" id="sensitivityValue">50%</strong></div>
         <input id="sensitivity" type="range" min="0" max="100" step="5" value="50">
@@ -62,8 +62,8 @@
       <div class="panel">
         <div class="spread"><h2>環境雑音</h2><span class="metric-inline"><b id="noiseLevel">—</b> <small>dBFS</small></span></div>
         <p class="muted">口笛を吹かず、約2秒間の環境音を測定します。</p>
-        <div class="controls"><button type="button" id="noiseStart" disabled>環境雑音を測定</button><button type="button" id="noiseReset" disabled>雑音補正を解除</button></div>
-        <progress id="noiseProgress" max="20" value="0" aria-label="雑音測定の進行状況" hidden></progress>
+        <div class="controls noise-actions"><button type="button" id="noiseStart" disabled>環境雑音を測定</button><button type="button" id="noiseReset" disabled>雑音補正を解除</button></div>
+        <div class="noise-progress-slot"><progress id="noiseProgress" max="20" value="0" aria-label="雑音測定の進行状況" hidden></progress></div>
         <p class="status" id="noiseStatus" role="status">マイク開始後に測定できます。</p>
       </div>
       <div class="controls quick-links">

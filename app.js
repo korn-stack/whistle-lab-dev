@@ -146,6 +146,8 @@ function showStatus(s){$('status').textContent=s;}
 // STEP 8-4-D-01: session-only analysis. No change to persisted research data.
 const HISTORY_MS=30000, MAX_GAP_MS=250, STABLE_MS=500, STABLE_SPAN=35;
 let held=false,lastSpectrum=null;
+// D-001: preserve the raw history and render a separate display-only series.
+const historyView={seconds:5,fps:30,smooth:65,width:2,clock:null,lastDraw:-Infinity};
 let session={};
 function newSession(){return {instant:0,highestStable:0,longest:0,duration:0,start:null,last:null,t:null,run:[],history:[],stats:null,segment:0};}
 session=newSession();
@@ -189,7 +191,7 @@ function trackFrame(t,hz,quality='none'){
   }
   session.history.push({t,hz:valid?hz:null,segment:session.segment});
   session.history=session.history.filter(p=>p.t>=t-HISTORY_MS).slice(-310);
-  renderSessionStats();drawHistory();
+  renderSessionStats();
 }
 function formatPeak(hz){
   return hz>0?noteOf(hz,Number($('ref').value)).name+' / '+hz.toFixed(1)+' Hz':'—';
@@ -218,7 +220,7 @@ function setHold(value){
 }
 function resetAnalysis(){
   if(held)setHold(false);
-  session=newSession();lastSpectrum=null;
+  session=newSession();lastSpectrum=null;historyView.clock=null;historyView.lastDraw=-Infinity;
   $('spectrumStatus').textContent='マイク測定を開始するとスペクトルを表示します。';
   renderSessionStats();redrawAnalysis();
 }
@@ -264,28 +266,69 @@ function drawSpectrum(){
   }
   c.stroke();
 }
+// Smooth in log-frequency (perceived pitch) space, never across gaps/segments.
+// 0% returns raw points. Higher strengths increasingly suppress rapid visual changes.
+function displayHistory(points,strength){
+  const s=Math.max(0,Math.min(.9,Number(strength)/100||0));
+  let prev=null;
+  return points.map(p=>{
+    if(p.hz===null){prev=null;return {...p,log:null};}
+    const raw=Math.log2(p.hz);
+    const linked=prev&&p.segment===prev.segment&&p.t-prev.t<=MAX_GAP_MS;
+    const log=linked?s*prev.log+(1-s)*raw:raw;
+    prev={...p,log};return prev;
+  });
+}
+function updateHistoryControls(){
+  const seconds=Number($('historySeconds').value),fps=Number($('historyFps').value);
+  const smoothing=Number($('historySmooth').value),width=Number($('historyWidth').value);
+  historyView.seconds=[3,5,10,30].includes(seconds)?seconds:5;
+  historyView.fps=[10,20,30,60].includes(fps)?fps:30;
+  historyView.smooth=Number.isFinite(smoothing)?Math.max(0,Math.min(90,smoothing)):65;
+  historyView.width=Number.isFinite(width)?Math.max(.5,Math.min(4,width)):2;
+  $('historyTimeLabel').textContent='直近'+historyView.seconds+'秒';
+  $('historySmoothValue').textContent=historyView.smooth+'%';
+  $('historyWidthValue').textContent=historyView.width+' px';
+  historyView.lastDraw=-Infinity;
+  if(viewName==='analysis')drawHistory();
+}
+// Advance visual time on animation frames rather than jumping every FFT sample.
+// Do not change the detector cadence (approximately 10 Hz).
+function advanceHistory(t){
+  if(!active||held||!Number.isFinite(t)||session.t===null)return;
+  historyView.clock=Math.max(session.t,historyView.clock??session.t,t);
+  if(viewName!=='analysis'||t-historyView.lastDraw+.5<1000/historyView.fps)return;
+  historyView.lastDraw=t;drawHistory();
+}
 function drawHistory(){
-  const points=session.history.filter(p=>p.hz!==null);
-  $('historyStatus').textContent=points.length?(held?'ホールド中。':'直近30秒の検出候補。線の途切れは未検出または測定中断。'):'検出された音程の履歴はまだありません。';
-  const g=graphContext('pitchHistory');if(!g||session.t===null)return;
+  const end=session.t===null?null:Math.max(session.t,historyView.clock??session.t);
+  const windowMs=historyView.seconds*1000,begin=end===null?null:end-windowMs;
+  const series=begin===null?[]:displayHistory(session.history,historyView.smooth).filter(p=>p.t>=begin&&p.t<=end);
+  const points=series.filter(p=>p.log!==null);
+  const status=points.length?(held?'ホールド中。':'直近'+historyView.seconds+'秒の検出候補。線の途切れは未検出または測定中断。'):'表示範囲に検出された音程はありません。';
+  if($('historyStatus').textContent!==status)$('historyStatus').textContent=status;
+  const g=graphContext('pitchHistory');if(!g||end===null)return;
   const {c,h,top,bottom,left,right,line,accent}=g;
   const range=$('range').value.split(',').map(Number);
-  const logs=points.length?points.map(p=>Math.log2(p.hz)):range.map(Math.log2);
+  const logs=points.length?points.map(p=>p.log):range.map(Math.log2);
   let lo=Math.min(...logs),hi=Math.max(...logs);
   const pad=Math.max(.12,(hi-lo)*.08);lo-=pad;hi+=pad;
-  const end=session.t,begin=end-HISTORY_MS;
   c.lineWidth=1;c.strokeStyle=line;
   for(let i=0;i<=4;i++){
     const y=bottom-(bottom-top)*i/4,hz=2**(lo+(hi-lo)*i/4);
     c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText(Math.round(hz),3,y+3);
   }
-  for(let i=0;i<=3;i++){const x=left+(right-left)*i/3;c.fillText(i===3?'0 s':String(-30+i*10)+' s',Math.min(x,right-18),h-7);}
-  c.strokeStyle=accent;c.lineWidth=1.5;c.beginPath();
+  const divisions=historyView.seconds===3||historyView.seconds===30?3:historyView.seconds===5?5:4;
+  for(let i=0;i<=divisions;i++){
+    const x=left+(right-left)*i/divisions,sec=-historyView.seconds+i*historyView.seconds/divisions;
+    c.fillText(i===divisions?'0 s':String(Number(sec.toFixed(1)))+' s',Math.min(x,right-18),h-7);
+  }
+  c.strokeStyle=accent;c.lineWidth=historyView.width;c.lineJoin='round';c.lineCap='round';c.beginPath();
   let prev=null;
-  for(const p of session.history){
-    if(p.hz===null){prev=null;continue;}
-    const x=left+(right-left)*(p.t-begin)/HISTORY_MS,y=bottom-(bottom-top)*(Math.log2(p.hz)-lo)/(hi-lo);
-    if(!prev||p.segment!==prev.segment||p.t-prev.t>MAX_GAP_MS){c.moveTo(x,y);c.lineTo(x+.5,y);}else c.lineTo(x,y);
+  for(const p of series){
+    if(p.log===null){prev=null;continue;}
+    const x=left+(right-left)*(p.t-begin)/windowMs,y=bottom-(bottom-top)*(p.log-lo)/(hi-lo);
+    if(!prev||p.segment!==prev.segment||p.t-prev.t>MAX_GAP_MS){c.moveTo(x,y);c.lineTo(Math.min(x+.5,right),y);}else c.lineTo(x,y);
     prev=p;
   }
   c.stroke();
@@ -317,6 +360,7 @@ async function start(){
     function tick(t){
       if(!active)return;
       raf=requestAnimationFrame(tick);
+      advanceHistory(t);
       if(t-lastPaint<100)return;
       lastPaint=t;
       if(held)return;
@@ -370,7 +414,15 @@ function persist(next){try{localStorage.setItem(key,JSON.stringify(next));record
 try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))records=v;}catch{$('saveStatus').textContent='既存記録を読み込めませんでした。';}render();
 $('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!current)return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
 $('form').onsubmit=e=>{e.preventDefault();const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:$('title').value.trim(),hz:capture?.hz||Number($('manual').value)||null,referenceHz:capture?.referenceHz||Number($('ref').value),distance:Number($('distance').value)||null,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture};if(!r.title)return;if(persist([...records,r])){$('saveStatus').textContent='保存しました。';$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();}};
-$('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='whistle-lab-dev-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
+// D-002: distinguish backups made on the same day, using the device's local time.
+let lastBackupStamp='',backupSequence=0;
+function backupFilename(now=new Date()){
+  const pad=(n,width=2)=>String(n).padStart(width,'0');
+  const stamp=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'_'+pad(now.getHours())+'-'+pad(now.getMinutes())+'-'+pad(now.getSeconds())+'-'+pad(now.getMilliseconds(),3);
+  if(stamp===lastBackupStamp)backupSequence++;else{lastBackupStamp=stamp;backupSequence=0;}
+  return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
+}
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
 window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(t=>t.stop());});
 
 // Sensitivity and ambient calibration are session settings, not research storage.
@@ -386,6 +438,8 @@ resetNoiseUi();
 showQuality(detectionConfidence(null,0,sensitivity));
 $('hold').addEventListener('click',()=>setHold(!held));
 $('spectrumRange').addEventListener('change',()=>redrawAnalysis());
+for(const id of ['historySeconds','historyFps'])$(id).addEventListener('change',updateHistoryControls);
+for(const id of ['historySmooth','historyWidth'])$(id).addEventListener('input',updateHistoryControls);
 for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){clearDetection();renderSessionStats();}});
 window.addEventListener('resize',()=>{if(viewName==='analysis')redrawAnalysis();});
 
@@ -427,3 +481,4 @@ const pitchObserver=new MutationObserver(syncPitchIndicator);
 pitchObserver.observe($('cent'),{subtree:true,childList:true,characterData:true});
 syncPitchIndicator();
 openView('measure');
+updateHistoryControls();

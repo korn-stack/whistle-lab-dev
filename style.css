@@ -106,3 +106,11 @@ progress {width:100%;height:8px;accent-color:var(--accent)}
 .analysis-metrics {gap:8px}
 .stat {min-width:0;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);padding:10px;display:flex;flex-direction:column;gap:5px}
 .stat b {color:var(--accent);font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+
+/* D-001: compact graph display controls, all within the existing analysis panel. */
+.history-controls {display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.history-controls label {margin-top:2px}
+.history-controls .spread label {margin:0}
+.history-controls output {font-size:13px;color:var(--accent);font-weight:600}
+.history-controls input[type="range"] {min-height:44px}
+.history-controls .range-labels {margin-top:-8px}

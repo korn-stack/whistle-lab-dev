@@ -98,9 +98,21 @@
         <p class="muted">瞬間：1回の検出。安定：0.5秒以上、信頼度が中以上、音程幅35 cent以内の区間の平均音程。持続時間は音程が変わっても連続検出中は計測します。</p>
       </div>
       <div class="panel">
-        <div class="spread"><h2>音程履歴</h2><small>直近30秒</small></div>
+        <div class="spread"><h2>音程履歴</h2><small id="historyTimeLabel">直近5秒</small></div>
         <canvas id="pitchHistory" aria-label="音程履歴（周波数の対数目盛り）"></canvas>
         <p class="muted" id="historyStatus">測定を開始すると履歴を表示します。</p>
+        <div class="history-controls">
+          <div class="grid">
+            <div><label for="historySeconds">表示時間（流れる速さ）</label><select id="historySeconds"><option value="5" selected>5秒（標準）</option><option value="3">3秒（速い）</option><option value="10">10秒</option><option value="30">30秒（遅い）</option></select></div>
+            <div><label for="historyFps">描画更新頻度（目標）</label><select id="historyFps"><option value="30" selected>30 fps（標準）</option><option value="10">10 fps</option><option value="20">20 fps</option><option value="60">60 fps</option></select></div>
+          </div>
+          <div class="spread"><label for="historySmooth" class="inline-label">平滑化</label><output id="historySmoothValue" for="historySmooth">65%</output></div>
+          <input id="historySmooth" type="range" min="0" max="90" step="5" value="65">
+          <div class="range-labels"><small>なし（実測の形）</small><small>滑らか</small></div>
+          <div class="spread"><label for="historyWidth" class="inline-label">線の太さ</label><output id="historyWidthValue" for="historyWidth">2 px</output></div>
+          <input id="historyWidth" type="range" min="0.5" max="4" step="0.5" value="2">
+          <p class="muted">平滑化はグラフ表示専用。周波数・測定値・安定性の計算には適用されません。描画頻度は端末の性能により変動します。</p>
+        </div>
       </div>
       <div class="panel">
         <div class="spread"><h2>音程の安定性</h2><small>直近約1秒</small></div>

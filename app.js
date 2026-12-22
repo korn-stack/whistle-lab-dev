@@ -84,9 +84,9 @@ function showQuality(q){
   if($('confidence').dataset.quality!==q.key)$('confidence').dataset.quality=q.key;
   setText('confidenceDetail',q.detail+' 音程精度の保証ではありません。');
 }
-function clearDetection(){
+function clearDetection(displayTime=null){
   current=null;stable=0;previous=0;
-  setAcoustic(null);
+  setAcoustic(null,displayTime);
   breakRun();
   $('hold').disabled=true;
   $('capture').disabled=true;
@@ -421,8 +421,18 @@ function renderAcoustic(){
   for(const [i,id] of ['fundPower','harmPower','otherPower'].entries())setText(id,r?.ratios?r.ratios[i].toFixed(1)+'%':'—');
   setText('acousticBand',r?'200–'+Math.floor(r.limit).toLocaleString('ja-JP')+' Hz':'200–20,000 Hz（上限は機器依存）');
 }
-function setAcoustic(result){if(!result&&!acousticResult)return;acousticResult=result;if(viewName==='analysis')renderAcoustic();}
-function resetAcoustic(){acousticResult=null;spectrogramFrames=[];if(viewName==='analysis'){renderAcoustic();drawSpectrogram();}}
+// E-001-02: keep every computed result; paint only the latest snapshot at up to 5 Hz.
+const ACOUSTIC_DISPLAY_INTERVAL=200;
+let lastAcousticPaint=-Infinity;
+function setAcoustic(result,displayTime=null){
+  acousticResult=result;
+  if(viewName!=='analysis')return;
+  if(displayTime===null){renderAcoustic();return;}
+  if(displayTime-lastAcousticPaint>=ACOUSTIC_DISPLAY_INTERVAL){
+    lastAcousticPaint=displayTime;renderAcoustic();
+  }
+}
+function resetAcoustic(){acousticResult=null;lastAcousticPaint=-Infinity;spectrogramFrames=[];if(viewName==='analysis'){renderAcoustic();drawSpectrogram();}}
 function collectSpectrogram(t,data,rate,n){
   // Quantized relative levels only. No waveform/audio recording or persistent storage.
   const bins=new Uint8Array(Math.min(data.length,Math.floor(ACOUSTIC_MAX*n/rate)+1));
@@ -534,10 +544,10 @@ async function start(){
       draw(bins,ctx.sampleRate,an.fftSize);
       collectSpectrogram(t,bins,ctx.sampleRate,an.fftSize);
       if(viewName==='analysis')drawSpectrogram();
-      if(noiseTrial){clearDetection();trackFrame(t,null);collectNoise(bins,rms);return;}
+      if(noiseTrial){clearDetection(t);trackFrame(t,null);collectNoise(bins,rms);return;}
       const p=peakOf(bins,ctx.sampleRate,an.fftSize,min,max,{sensitivity,rms,ambient:ambientProfile,previousHz:previous});
-      if(!p){clearDetection();trackFrame(t,null);return;}
-      setAcoustic(acousticAnalysis(bins,ctx.sampleRate,an.fftSize,p,[min,max],ambientProfile));
+      if(!p){clearDetection(t);trackFrame(t,null);return;}
+      setAcoustic(acousticAnalysis(bins,ctx.sampleRate,an.fftSize,p,[min,max],ambientProfile),t);
       const ref=Number($('ref').value),note=noteOf(p.hz,ref);
       // Preserve existing capture keys and v1 JSON layout; confidence/calibration is session-only.
       current={hz:p.hz,peakDb:p.peakDb,...note,rmsDbfs:rms,referenceHz:ref,sampleRate:ctx.sampleRate,fftSize:an.fftSize,settings:actual,range:[min,max],measuredAt:new Date().toISOString(),method:'filtered spectral peak v2'};

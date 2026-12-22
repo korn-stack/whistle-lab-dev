@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=E001-02">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用">DEV</span>
+    <span class="dev-tag" aria-label="検証専用 E-001-02">DEV · E-001-02</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -123,11 +123,12 @@
         <p class="muted" id="stabilityStatus">0.5秒以上の連続検出で表示します。値が小さいほど音程の変動が少ない目安です。</p>
         <p class="muted">これらの分析結果はセッション内のみ。研究記録の保存形式は従来通りです。</p>
       </div>
-      <div class="panel">
+      <div class="panel acoustic-panel" id="harmonicPanel">
         <div class="spread"><h2>基音・倍音分析</h2><small>ピーク候補</small></div>
         <div class="stat"><small>基音候補</small><b id="fundamentalCandidate">—</b></div>
         <p class="muted" id="harmonicStatus">ピークを検出すると表示します。</p>
         <table class="harmonic-table">
+          <colgroup><col class="harmonic-order"><col class="harmonic-hz"><col class="harmonic-db"></colgroup>
           <thead><tr><th scope="col">成分</th><th scope="col">検出周波数</th><th scope="col">基音との差</th></tr></thead>
           <tbody>
             <tr><th scope="row">H1</th><td id="harmHz1">—</td><td id="harmDb1">—</td></tr>
@@ -142,7 +143,7 @@
         </table>
         <p class="muted">H1＝基音候補、H2〜H8＝整数倍の成分候補。実際に観測できたピークから推定します。別の音や倍音を基音と誤認する場合があります。</p>
       </div>
-      <div class="panel">
+      <div class="panel acoustic-panel" id="harmonicNoisePanel">
         <div class="spread"><h2>倍音・ノイズ分析</h2><small>相対スペクトルパワー</small></div>
         <div class="stat"><small>基音周辺の割合</small><b id="fundPower">—</b></div>
         <div class="grid analysis-metrics">
@@ -243,6 +244,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js"></script>
+<script src="app.js?v=E001-02"></script>
 </body>
 </html>

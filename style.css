@@ -183,3 +183,43 @@ progress {width:100%;height:8px;accent-color:var(--accent)}
   #view-measure #holdStatus {height:calc(4.5em + 18px);min-height:calc(4.5em + 18px);max-height:calc(4.5em + 18px)}
   #view-analysis .harmonic-table th,#view-analysis .harmonic-table td {font-size:11px;padding-left:3px;padding-right:3px}
 }
+
+/* E-001-02: isolate dynamic geometry and keep mobile text metrics stable.
+   Pin the table tracks, not the viewport; normal page scrolling and zoom remain available. */
+html {-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-anchor:none}
+body {overflow-anchor:none}
+#view-analysis .panel,#view-measure .panel {min-width:0;max-width:100%}
+#view-analysis canvas {flex:none;min-width:0;max-width:100%;contain:size layout paint}
+#view-analysis .acoustic-panel {contain:layout;min-width:0;max-width:100%}
+#view-analysis .acoustic-panel .stat {min-width:0;max-width:100%;overflow:hidden}
+#view-analysis .acoustic-panel .stat b {
+  display:block;flex:none;width:100%;height:32px;min-height:32px;max-height:32px;
+  line-height:32px;font-size:17px;white-space:nowrap;overflow:hidden;overflow-wrap:normal;
+  font-variant-numeric:tabular-nums;
+}
+#view-analysis #fundamentalCandidate {font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#view-analysis #harmonicStatus {
+  flex:none;box-sizing:border-box;height:72px;min-height:72px;max-height:72px;
+  font-size:12px;line-height:18px;overflow:auto;overscroll-behavior:contain;
+}
+#view-analysis #acousticBand {
+  flex:none;box-sizing:border-box;height:36px;min-height:36px;max-height:36px;
+  font-size:12px;line-height:18px;overflow:auto;
+}
+#view-analysis .harmonic-table {
+  flex:none;width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;
+  margin:0;font-size:12px;line-height:18px;
+}
+#view-analysis .harmonic-table col.harmonic-order {width:18%}
+#view-analysis .harmonic-table col.harmonic-hz {width:44%}
+#view-analysis .harmonic-table col.harmonic-db {width:38%}
+#view-analysis .harmonic-table th,#view-analysis .harmonic-table td {
+  width:auto;height:36px;padding:0 4px;line-height:18px;vertical-align:middle;
+  white-space:nowrap;overflow:hidden;overflow-wrap:normal;font-size:12px;
+}
+#view-analysis .harmonic-table tr {height:36px}
+#view-analysis .harmonic-table tbody td {font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right}
+@media (max-width:350px) {
+  #view-analysis .harmonic-table th,#view-analysis .harmonic-table td {font-size:11px;padding:0 3px}
+  #view-analysis .acoustic-panel .stat b {font-size:15px}
+}

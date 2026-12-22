@@ -18,6 +18,108 @@ function setControlDisabled(id,disabled){
 
 let records=[],capture=null,ctx=null,stream=null,an=null,source=null,raf=0,active=false,current=null,lo=Infinity,hi=0,previous=0,stable=0,lastPaint=0;
 function noteOf(hz,ref=440){const x=69+12*Math.log2(hz/ref),n=Math.round(x);return {name:['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((n%12)+12)%12]+(Math.floor(n/12)-1),cents:(x-n)*100};}
+// M-2: target and tuner presentation are session-only; the original pitch detector stays unchanged.
+const TARGET_MIN_HZ=200,TARGET_MAX_HZ=12000;
+let tunerNeedle=null,tunerNeedleKey='',referencePlayback=null;
+function targetFrequency(){
+  const value=$('targetNote').value;
+  if(value==='none'||value==='')return null;
+  let hz;
+  if(value==='custom')hz=Number($('targetCustomHz').value);
+  else{
+    const n=Number(value),ref=Number($('ref').value);
+    if(!Number.isInteger(n)||n<60||n>120||!Number.isFinite(ref)||ref<=0)return null;
+    hz=ref*Math.pow(2,(n-69)/12);
+  }
+  return Number.isFinite(hz)&&hz>=TARGET_MIN_HZ&&hz<=TARGET_MAX_HZ?hz:null;
+}
+function targetDifference(hz,target,tolerance){
+  if(!Number.isFinite(hz)||hz<=0||!Number.isFinite(target)||target<=0)return null;
+  const cents=1200*Math.log2(hz/target);
+  return {hz:hz-target,cents,match:Math.abs(cents)<=tolerance+1e-9};
+}
+function signedFixed(v,n){const rounded=Number(v.toFixed(n));return (rounded>0?'+':'')+rounded.toFixed(n);}
+function updateTunerDisplay(reset=false){
+  const target=targetFrequency(),selected=$('targetNote').value!=='none'&&$('targetNote').value!=='';
+  const tolerance=Number($('targetTolerance').value)||10;
+  const difference=current&&target?targetDifference(current.hz,target,tolerance):null;
+  const match=difference?.match===true;
+  const status=target?(difference?(match?'許容範囲内':difference.cents>0?'目標より高い':'目標より低い'):'未検出'):(selected?'入力値を確認':'目標なし');
+  setText('targetFrequency',target?target.toFixed(2)+' Hz':'—');
+  setText('targetDeltaHz',difference?signedFixed(difference.hz,1)+' Hz':'—');
+  setText('targetDeltaCent',difference?signedFixed(difference.cents,1)+' cent':'—');
+  setText('targetMatch',status);
+  const state=match?'yes':difference?'no':'none';
+  if($('targetMatch').dataset.match!==state)$('targetMatch').dataset.match=state;
+  setText('tunerScaleMode',target?'針：目標音との差（±50 cent）':'針：最寄り音との差（±50 cent）');
+  const marker=$('pitchIndicator');
+  if(marker.dataset.match!==state)marker.dataset.match=state;
+  if(!current||!Number.isFinite(current.cents)){
+    tunerNeedle=null;tunerNeedleKey='';if(!marker.hidden)marker.hidden=true;return;
+  }
+  const key=target?'target:'+target:'nearest:'+current.name;
+  const value=Math.max(-50,Math.min(50,difference?difference.cents:current.cents));
+  const alpha=({fast:1,normal:.45,smooth:.20})[$('tunerResponse').value]??1;
+  tunerNeedle=reset||tunerNeedle===null||key!==tunerNeedleKey?value:tunerNeedle+alpha*(value-tunerNeedle);
+  tunerNeedleKey=key;
+  const left=(50+tunerNeedle)+'%';
+  if(marker.style.left!==left)marker.style.left=left;
+  if(marker.hidden)marker.hidden=false;
+}
+function syncReferenceControls(){
+  const job=referencePlayback,custom=$('targetNote').value==='custom',locked=held||Boolean(job);
+  $('targetCustomField').hidden=!custom;
+  $('targetNote').disabled=locked;$('targetCustomHz').disabled=!custom||locked;
+  $('ref').disabled=locked;
+  $('targetTolerance').disabled=locked;$('tunerResponse').disabled=locked;
+  $('referencePlay').disabled=Boolean(job)||active||$('start').disabled||!targetFrequency();
+  $('referenceStop').disabled=!job||job.finishing;
+}
+function describeReferenceAvailability(){
+  if(referencePlayback)return;
+  setText('referenceStatus',$('start').disabled||active?'基準音はマイク停止後に再生できます。':targetFrequency()?'基準音を約1秒再生できます。':$('targetNote').value==='custom'?'200〜12,000 Hzの数値を入力してください。':'目標音を選んでください。');
+}
+function refreshTargetSettings(reset=false){
+  updateTunerDisplay(reset);syncReferenceControls();describeReferenceAvailability();
+}
+async function finishReferenceTone(job,message){
+  if(referencePlayback!==job||job.finishing)return;
+  job.finishing=true;syncReferenceControls();
+  try{job.osc?.stop();}catch{}
+  try{job.osc?.disconnect();job.gain?.disconnect();}catch{}
+  try{await job.audio?.close();}catch{
+    // If closing fails, keep measurement blocked rather than risk feeding the speaker into it.
+    setText('referenceStatus','音声出力を終了できません。ページを開き直してください。');return;
+  }
+  if(referencePlayback!==job)return;
+  referencePlayback=null;setControlDisabled('start',false);setText('state','停止中');
+  syncReferenceControls();setText('referenceStatus',message);
+}
+async function playReferenceTone(){
+  const hz=targetFrequency();
+  if(!hz||active||referencePlayback||$('start').disabled)return;
+  const job={audio:null,osc:null,gain:null,finishing:false};
+  referencePlayback=job;setControlDisabled('start',true);setText('state','基準音準備');
+  syncReferenceControls();setText('referenceStatus','基準音を準備しています。');
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)throw Error('Web Audio非対応です。');
+    job.audio=new AC();await job.audio.resume();
+    if(referencePlayback!==job||job.finishing)return;
+    if(job.audio.state!=='running')throw Error('音声出力を開始できません。');
+    if(hz>=job.audio.sampleRate/2)throw Error('この端末の再生可能範囲を超えています。');
+    const osc=job.osc=job.audio.createOscillator(),gain=job.gain=job.audio.createGain(),t=job.audio.currentTime;
+    osc.type='sine';osc.frequency.setValueAtTime(hz,t);
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.05,t+.03);
+    gain.gain.setValueAtTime(.05,t+.94);gain.gain.linearRampToValueAtTime(0,t+1);
+    osc.connect(gain);gain.connect(job.audio.destination);
+    osc.onended=()=>finishReferenceTone(job,'基準音の再生が終了しました。');
+    osc.start(t);osc.stop(t+1);
+    setText('state','基準音再生');setText('referenceStatus',hz.toFixed(2)+' Hzを再生中。');
+    // Token check prevents an old watchdog from affecting a subsequent session.
+    setTimeout(()=>{if(referencePlayback===job&&!job.finishing)finishReferenceTone(job,'基準音の再生を終了しました。');},2500);
+  }catch(e){await finishReferenceTone(job,'再生できません：'+e.message);}
+}
 // STEP 8-4-C-01: software detection thresholds. Values are provisional, not calibrated SPL.
 let sensitivity=50,ambientProfile=null,noiseTrial=null;
 const NOISE_FRAMES=20;
@@ -103,6 +205,7 @@ function clearDetection(displayTime=null){
   setControlDisabled('hold',true);
   setControlDisabled('capture',true);
   setText('note','—');setText('freq','— Hz');setText('cent','— cent');
+  updateTunerDisplay(true);
   showQuality(detectionConfidence(null,0,sensitivity));
 }
 function resetNoiseUi(){
@@ -270,7 +373,7 @@ function setHold(value){
   $('noiseReset').disabled=!active||held||!ambientProfile;
   setText('state',held?'ホールド中':active?'測定中':'停止中');
   if(!held){clearDetection();setText('level','—');}
-  renderSessionStats();
+  renderSessionStats();syncReferenceControls();
   if(viewName==='analysis')redrawAnalysis();
 }
 function resetAnalysis(){
@@ -567,8 +670,8 @@ function redrawAnalysis(){
   if(analysisPane!=='tone')renderAcoustic();
 }
 async function start(){
-  if(active)return;
-  setControlDisabled('start',true);
+  if(active||referencePlayback||$('start').disabled)return;
+  setControlDisabled('start',true);syncReferenceControls();describeReferenceAvailability();
   setText('state','起動中');showStatus('マイクの起動・許可を待っています。');
   try{
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('マイク利用にはHTTPSのWebページが必要です。');
@@ -613,6 +716,7 @@ async function start(){
       setText('note',note.name);
       setText('freq',p.hz.toFixed(1)+' Hz');
       setText('cent',(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent');
+      updateTunerDisplay();
       setControlDisabled('capture',false);
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
@@ -638,6 +742,7 @@ async function stop(){
   stream=ctx=an=source=null;
   clearDetection();
   setControlDisabled('start',false);setControlDisabled('stop',true);setText('state','停止中');
+  syncReferenceControls();describeReferenceAvailability();
   setText('level','—');
   cancelNoise(ambientProfile?'前回の測定値（次回マイク開始時に解除）':'マイク開始後に測定できます。');
   ambientProfile=null;
@@ -657,7 +762,7 @@ function backupFilename(now=new Date()){
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
-window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(t=>t.stop());});
+window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(t=>t.stop());if(referencePlayback)finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');});
 
 // Sensitivity and ambient calibration are session settings, not research storage.
 $('sensitivity').addEventListener('input',()=>{
@@ -675,7 +780,7 @@ $('spectrumRange').addEventListener('change',()=>redrawAnalysis());
 for(const id of ['specSeconds','specLimit'])$(id).addEventListener('change',drawSpectrogram);
 for(const id of ['historySeconds','historyFps'])$(id).addEventListener('change',updateHistoryControls);
 for(const id of ['historySmooth','historyWidth'])$(id).addEventListener('input',updateHistoryControls);
-for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){clearDetection();renderSessionStats();}});
+for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){clearDetection();renderSessionStats();refreshTargetSettings(true);}});
 window.addEventListener('resize',()=>{if(viewName==='analysis')redrawAnalysis();});
 
 // STEP 8-4-B-01: presentation/navigation only.
@@ -730,16 +835,13 @@ const syncSaveStatus=()=>{$('recordStatus').textContent=$('saveStatus').textCont
 const saveObserver=new MutationObserver(syncSaveStatus);
 saveObserver.observe($('saveStatus'),{subtree:true,childList:true,characterData:true});
 syncSaveStatus();
-// The tuning needle only presents the existing cent result; it does not alter detection.
-const syncPitchIndicator=()=>{
-  const marker=$('pitchIndicator');
-  if(!current||!Number.isFinite(current.cents)){if(!marker.hidden)marker.hidden=true;return;}
-  const left=Math.max(0,Math.min(100,50+current.cents))+'%';
-  if(marker.style.left!==left)marker.style.left=left;
-  if(marker.hidden)marker.hidden=false;
-};
-const pitchObserver=new MutationObserver(syncPitchIndicator);
-pitchObserver.observe($('cent'),{subtree:true,childList:true,characterData:true});
-syncPitchIndicator();
+// Target choices and response controls affect only presentation and isolated tone playback.
+$('targetNote').addEventListener('change',()=>refreshTargetSettings(true));
+$('targetCustomHz').addEventListener('input',()=>refreshTargetSettings(true));
+$('targetTolerance').addEventListener('change',()=>refreshTargetSettings(false));
+$('tunerResponse').addEventListener('change',()=>refreshTargetSettings(true));
+$('referencePlay').addEventListener('click',playReferenceTone);
+$('referenceStop').addEventListener('click',()=>{if(referencePlayback)return finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');});
+refreshTargetSettings(true);
 openView('measure');
 updateHistoryControls();

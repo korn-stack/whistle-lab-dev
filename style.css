@@ -258,3 +258,13 @@ body {overflow-anchor:none}
 .legacy-metrics summary {cursor:pointer;color:var(--muted);font-size:13px;min-height:32px}
 .legacy-metrics[open] summary {margin-bottom:8px}
 @media(max-width:350px){.measure-session-grid .stat b {font-size:15px}}
+
+/* M-2: bounded target fields; fixed-height readouts prevent layout shifts. */
+#tunerScaleMode {line-height:18px;height:18px;min-height:18px;max-height:18px;white-space:nowrap}
+#targetMatch {flex:0 0 8.5em;text-align:center}
+#targetMatch[data-match="yes"] {color:#9BE8AC;border-color:#3D7153}
+#targetMatch[data-match="no"] {color:#F0CB93;border-color:#80633A}
+#pitchIndicator[data-match="yes"] {background:#9BE8AC}
+.tuner-panel .stat b {display:block;line-height:1.3;height:2.6em;min-height:2.6em;max-height:2.6em;font-variant-numeric:tabular-nums;overflow:auto;overflow-wrap:anywhere}
+.tuner-panel label {margin-top:0}
+#referenceStatus {display:block;line-height:18px;height:54px;min-height:54px;max-height:54px;overflow:auto}

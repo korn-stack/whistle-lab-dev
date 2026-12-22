@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=M1">
+<link rel="stylesheet" href="style.css?v=M2">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 M-1">DEV · M-1</span>
+    <span class="dev-tag" aria-label="検証専用 M-2">DEV · M-2</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -29,7 +29,9 @@
           <div id="note" class="primary">—</div>
           <p id="freq" class="frequency">— Hz</p>
           <p id="cent" class="deviation">— cent</p>
+          <small>最寄り音からの偏差</small>
         </div>
+        <small id="tunerScaleMode" class="center">針：最寄り音との差（±50 cent）</small>
         <div class="pitch-scale" aria-label="セント目盛り">
           <div class="pitch-ticks" aria-hidden="true"></div><span id="pitchIndicator" class="pitch-indicator" aria-hidden="true" hidden></span>
           <div class="pitch-scale-labels"><span>−50</span><span>0</span><span>+50</span></div>
@@ -49,6 +51,24 @@
         <button id="capture" type="button" disabled>測定値を記録欄へ</button>
       </div>
       <p class="status" id="holdStatus" role="status">測定値ホールドで表示・集計を固定できます。</p>
+      <div class="panel tuner-panel">
+        <div class="spread"><h2>目標音程・基準音</h2><span class="tag" id="targetMatch" data-match="none">目標なし</span></div>
+        <label class="inline-label" for="targetNote">目標音（基準音高設定に連動）</label>
+        <select id="targetNote"><option value="none" selected>目標なし</option><option value="custom">周波数を直接入力</option><option value="60">C4</option><option value="61">C♯4</option><option value="62">D4</option><option value="63">D♯4</option><option value="64">E4</option><option value="65">F4</option><option value="66">F♯4</option><option value="67">G4</option><option value="68">G♯4</option><option value="69">A4</option><option value="70">A♯4</option><option value="71">B4</option><option value="72">C5</option><option value="73">C♯5</option><option value="74">D5</option><option value="75">D♯5</option><option value="76">E5</option><option value="77">F5</option><option value="78">F♯5</option><option value="79">G5</option><option value="80">G♯5</option><option value="81">A5</option><option value="82">A♯5</option><option value="83">B5</option><option value="84">C6</option><option value="85">C♯6</option><option value="86">D6</option><option value="87">D♯6</option><option value="88">E6</option><option value="89">F6</option><option value="90">F♯6</option><option value="91">G6</option><option value="92">G♯6</option><option value="93">A6</option><option value="94">A♯6</option><option value="95">B6</option><option value="96">C7</option><option value="97">C♯7</option><option value="98">D7</option><option value="99">D♯7</option><option value="100">E7</option><option value="101">F7</option><option value="102">F♯7</option><option value="103">G7</option><option value="104">G♯7</option><option value="105">A7</option><option value="106">A♯7</option><option value="107">B7</option><option value="108">C8</option><option value="109">C♯8</option><option value="110">D8</option><option value="111">D♯8</option><option value="112">E8</option><option value="113">F8</option><option value="114">F♯8</option><option value="115">G8</option><option value="116">G♯8</option><option value="117">A8</option><option value="118">A♯8</option><option value="119">B8</option><option value="120">C9</option></select>
+        <div class="target-custom" id="targetCustomField" hidden><label class="inline-label" for="targetCustomHz">目標周波数（200〜12,000 Hz）</label><input id="targetCustomHz" type="number" min="200" max="12000" step="any" inputmode="decimal" value="440" disabled></div>
+        <div class="stat"><small>目標周波数</small><b id="targetFrequency">—</b></div>
+        <div class="grid tuner-deltas">
+          <div class="stat"><small>目標との差（Hz）</small><b id="targetDeltaHz">—</b></div>
+          <div class="stat"><small>目標との差（cent）</small><b id="targetDeltaCent">—</b></div>
+        </div>
+        <div class="grid">
+          <div><label for="targetTolerance">許容誤差</label><select id="targetTolerance"><option value="5">±5 cent</option><option value="10" selected>±10 cent</option><option value="20">±20 cent</option><option value="30">±30 cent</option><option value="50">±50 cent</option></select></div>
+          <div><label for="tunerResponse">針の反応速度</label><select id="tunerResponse"><option value="fast" selected>速い（従来）</option><option value="normal">標準</option><option value="smooth">滑らか</option></select></div>
+        </div>
+        <div class="grid reference-actions"><button type="button" id="referencePlay" disabled>基準音を再生</button><button type="button" id="referenceStop" disabled>基準音を停止</button></div>
+        <p class="status" id="referenceStatus" role="status">目標音を選んでください。</p>
+        <p class="muted">再生は約1秒の正弦波。小さい音量から確認してください。基準音再生中はマイク測定を停止し、音が測定に混ざらないようにします。針の平滑化は表示専用。数値・測定結果には適用しません。</p>
+      </div>
       <div class="panel">
         <div class="spread"><h2>音域・持続時間</h2><small>今回の測定</small></div>
         <div class="grid measure-session-grid">
@@ -290,6 +310,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=M1"></script>
+<script src="app.js?v=M2"></script>
 </body>
 </html>

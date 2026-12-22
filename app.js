@@ -2,7 +2,19 @@
 'use strict';
 const $=id=>document.getElementById(id),key='whistle-lab-dev';
 // E-001: update only changed live presentation text; calculations remain untouched.
-function setText(id,value){const el=$(id),text=String(value);if(el.textContent!==text)el.textContent=text;}
+const analysisControlIds={start:'analysisStart',stop:'analysisStop',hold:'analysisHold',capture:'analysisCapture'};
+const analysisTextIds={state:'analysisState',hold:'analysisHold',status:'analysisStatus'};
+function setText(id,value){
+  const text=String(value),el=$(id);
+  if(el.textContent!==text)el.textContent=text;
+  const mirror=analysisTextIds[id]&&$(analysisTextIds[id]);
+  if(mirror&&mirror.textContent!==text)mirror.textContent=text;
+}
+function setControlDisabled(id,disabled){
+  const el=$(id),mirror=$(analysisControlIds[id]);
+  if(el.disabled!==disabled)el.disabled=disabled;
+  if(mirror.disabled!==disabled)mirror.disabled=disabled;
+}
 
 let records=[],capture=null,ctx=null,stream=null,an=null,source=null,raf=0,active=false,current=null,lo=Infinity,hi=0,previous=0,stable=0,lastPaint=0;
 function noteOf(hz,ref=440){const x=69+12*Math.log2(hz/ref),n=Math.round(x);return {name:['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((n%12)+12)%12]+(Math.floor(n/12)-1),cents:(x-n)*100};}
@@ -88,8 +100,8 @@ function clearDetection(displayTime=null){
   current=null;stable=0;previous=0;
   setAcoustic(null,displayTime);
   breakRun();
-  $('hold').disabled=true;
-  $('capture').disabled=true;
+  setControlDisabled('hold',true);
+  setControlDisabled('capture',true);
   setText('note','—');setText('freq','— Hz');setText('cent','— cent');
   showQuality(detectionConfidence(null,0,sensitivity));
 }
@@ -214,6 +226,7 @@ function setHold(value){
   held=value;
   setText('hold',held?'ホールド解除':'測定値ホールド');
   $('hold').setAttribute('aria-pressed',String(held));
+  $('analysisHold').setAttribute('aria-pressed',String(held));
   setText('holdStatus',held?'ホールド中：表示・集計を一時停止しています。マイクは動作中です。':'測定値ホールドで表示・集計を固定できます。');
   $('sensitivity').disabled=held;$('ref').disabled=held;$('range').disabled=held;
   $('noiseStart').disabled=!active||held;
@@ -510,7 +523,8 @@ function redrawAnalysis(){
 }
 async function start(){
   if(active)return;
-  $('start').disabled=true;
+  setControlDisabled('start',true);
+  setText('state','起動中');showStatus('マイクの起動・許可を待っています。');
   try{
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('マイク利用にはHTTPSのWebページが必要です。');
     const AC=window.AudioContext||window.webkitAudioContext;
@@ -523,7 +537,7 @@ async function start(){
     const bins=new Float32Array(an.frequencyBinCount),wave=new Float32Array(an.fftSize);
     lo=Infinity;hi=0;lastPaint=0;resetAnalysis();clearDetection();
     setText('min','—');setText('max','—');
-    active=true;$('stop').disabled=false;setText('state','測定中');
+    active=true;setControlDisabled('stop',false);setText('state','測定中');
     resetNoiseUi();
     const actual=stream.getAudioTracks()[0].getSettings?.()||{};
     setText('config',`サンプルレート ${ctx.sampleRate} Hz / FFT ${an.fftSize} / AGC: ${actual.autoGainControl??'不明'} / 雑音抑制: ${actual.noiseSuppression??'不明'} / エコー除去: ${actual.echoCancellation??'不明'}`);
@@ -554,12 +568,12 @@ async function start(){
       setText('note',note.name);
       setText('freq',p.hz.toFixed(1)+' Hz');
       setText('cent',(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent');
-      $('capture').disabled=false;
+      setControlDisabled('capture',false);
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
       const quality=detectionConfidence(p,stable,sensitivity);
       showQuality(quality);
-      $('hold').disabled=false;
+      setControlDisabled('hold',false);
       trackFrame(t,p.hz,quality.key);
       if(stable>=3){
         lo=Math.min(lo,p.hz);hi=Math.max(hi,p.hz);
@@ -572,12 +586,13 @@ async function start(){
 }
 async function stop(){
   active=false;cancelAnimationFrame(raf);
+  setControlDisabled('stop',true);setControlDisabled('hold',true);setControlDisabled('capture',true);
   if(held)setHold(false);
   stream?.getTracks().forEach(t=>t.stop());
   try{source?.disconnect();await ctx?.close();}catch{}
   stream=ctx=an=source=null;
   clearDetection();
-  $('start').disabled=false;$('stop').disabled=true;setText('state','停止中');
+  setControlDisabled('start',false);setControlDisabled('stop',true);setText('state','停止中');
   setText('level','—');
   cancelNoise(ambientProfile?'前回の測定値（次回マイク開始時に解除）':'マイク開始後に測定できます。');
   ambientProfile=null;
@@ -640,6 +655,11 @@ function openView(name){
 for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>openView(b.dataset.view));
 // Preserve the original capture handler and only navigate after a real capture.
 $('capture').addEventListener('click',()=>{if(capture)openView('experiment');});
+// E-002: proxy to the existing buttons synchronously; one microphone/session/capture path.
+for(const [id,mirror] of Object.entries(analysisControlIds)){
+  $(mirror).addEventListener('click',()=>$(id).click());
+}
+
 // Reflect existing save/restore outcomes without changing the data pipeline.
 const syncSaveStatus=()=>{$('recordStatus').textContent=$('saveStatus').textContent;};
 const saveObserver=new MutationObserver(syncSaveStatus);

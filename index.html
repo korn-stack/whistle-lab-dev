@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=E001-02">
+<link rel="stylesheet" href="style.css?v=E002">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 E-001-02">DEV · E-001-02</span>
+    <span class="dev-tag" aria-label="検証専用 E-002">DEV · E-002</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -73,6 +73,16 @@
       <p class="muted footnote">周波数候補を信号の明瞭さ・スペクトル形状・継続性から選択します。倍音・他の音を誤検出する可能性があり、音域や精度の確定値ではありません。</p>
     </section>
     <section id="view-analysis" class="view" aria-label="分析" hidden>
+      <div class="panel analysis-actions-panel" role="group" aria-label="測定操作">
+        <div class="spread"><h2>測定操作</h2><span class="tag" id="analysisState">停止中</span></div>
+        <div class="analysis-actions">
+          <button class="main" id="analysisStart" type="button">測定開始</button>
+          <button id="analysisStop" type="button" disabled>測定停止</button>
+          <button id="analysisHold" type="button" aria-pressed="false" disabled>測定値ホールド</button>
+          <button id="analysisCapture" type="button" disabled>測定値を添付</button>
+        </div>
+        <p class="status" id="analysisStatus" role="status">HTTPSのページでマイクを許可してください。</p>
+      </div>
       <div class="panel">
         <div class="spread"><h2>周波数スペクトル</h2><span class="tag">FFT</span></div>
         <label for="spectrumRange" class="inline-label">表示周波数範囲（Hz）</label>
@@ -244,6 +254,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=E001-02"></script>
+<script src="app.js?v=E002"></script>
 </body>
 </html>

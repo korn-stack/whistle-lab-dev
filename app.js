@@ -165,7 +165,7 @@ let held=false,lastSpectrum=null;
 // D-001: preserve the raw history and render a separate display-only series.
 const historyView={seconds:5,fps:30,smooth:65,width:2,clock:null,lastDraw:-Infinity};
 let session={};
-function newSession(){return {instant:0,highestStable:0,longest:0,duration:0,start:null,last:null,t:null,run:[],history:[],stats:null,segment:0};}
+function newSession(){return {instant:0,instantLow:0,highestStable:0,lowestStable:0,stableHighAfter:-Infinity,stableLowAfter:-Infinity,longest:0,longestStart:null,longestSeen:false,duration:0,start:null,last:null,t:null,run:[],history:[],stats:null,segment:0};}
 session=newSession();
 function pitchStats(points){
   if(!points.length)return null;
@@ -175,7 +175,7 @@ function pitchStats(points){
 }
 function breakRun(){
   if(session.last!==null)session.segment++;
-  session.start=null;session.last=null;session.run=[];session.duration=0;session.stats=null;
+  session.start=null;session.longestStart=null;session.last=null;session.run=[];session.duration=0;session.stats=null;
   renderSessionStats();
 }
 function trackFrame(t,hz,quality='none'){
@@ -186,12 +186,16 @@ function trackFrame(t,hz,quality='none'){
   if(!valid){breakRun();}
   else{
     if(session.last===null||t-session.last>MAX_GAP_MS){
-      session.start=t;session.run=[];session.segment++;
+      session.start=t;session.longestStart=t;session.run=[];session.segment++;
     }
     session.last=t;
+    if(session.start===null)session.start=t;
+    if(session.longestStart===null)session.longestStart=t;
     session.duration=(t-session.start)/1000;
-    session.longest=Math.max(session.longest,session.duration);
+    session.longestSeen=true;
+    session.longest=Math.max(session.longest,(t-session.longestStart)/1000);
     session.instant=Math.max(session.instant,hz);
+    session.instantLow=session.instantLow>0?Math.min(session.instantLow,hz):hz;
     session.run.push({t,hz,quality});
     session.run=session.run.filter(p=>p.t>=t-1100);
     const recent=session.run.filter(p=>p.t>=t-1000);
@@ -202,7 +206,10 @@ function trackFrame(t,hz,quality='none'){
     const window=session.run.slice(i);
     if(window.length>=4&&t-window[0].t>=STABLE_MS&&window.every(p=>p.quality==='medium'||p.quality==='high')){
       const result=pitchStats(window);
-      if(result.span<=STABLE_SPAN)session.highestStable=Math.max(session.highestStable,result.hz);
+      if(result.span<=STABLE_SPAN){
+        if(window[0].t>session.stableHighAfter)session.highestStable=Math.max(session.highestStable,result.hz);
+        if(window[0].t>session.stableLowAfter)session.lowestStable=session.lowestStable>0?Math.min(session.lowestStable,result.hz):result.hz;
+      }
     }
   }
   session.history.push({t,hz:valid?hz:null,segment:session.segment});
@@ -212,14 +219,44 @@ function trackFrame(t,hz,quality='none'){
 function formatPeak(hz){
   return hz>0?noteOf(hz,Number($('ref').value)).name+' / '+hz.toFixed(1)+' Hz':'—';
 }
+function formatRange(low,high){
+  return low>0&&high>=low?(12*Math.log2(high/low)).toFixed(2)+' 半音':'—';
+}
+const metricResetLabels={InstantMin:'瞬間最低音',InstantMax:'瞬間最高音',StableMin:'安定最低音',StableMax:'安定最高音',InstantRange:'瞬間上下限',StableRange:'安定上下限',Duration:'連続検出時間',Longest:'最長連続検出時間'};
+function metricPresence(){
+  return {InstantMin:session.instantLow>0,InstantMax:session.instant>0,StableMin:session.lowestStable>0,StableMax:session.highestStable>0,InstantRange:session.instantLow>0||session.instant>0,StableRange:session.lowestStable>0||session.highestStable>0,Duration:session.start!==null,Longest:session.longestSeen};
+}
 function renderSessionStats(){
-  setText('instantMax',formatPeak(session.instant));
-  setText('stableMax',formatPeak(session.highestStable));
-  setText('duration',session.start===null?'—':session.duration.toFixed(1)+' s');
-  setText('longest',session.instant>0?session.longest.toFixed(1)+' s':'—');
+  const values={
+    instantMin:formatPeak(session.instantLow),instantMax:formatPeak(session.instant),
+    stableMin:formatPeak(session.lowestStable),stableMax:formatPeak(session.highestStable),
+    instantRange:formatRange(session.instantLow,session.instant),stableRange:formatRange(session.lowestStable,session.highestStable),
+    duration:session.start===null?'—':session.duration.toFixed(1)+' s',
+    longest:session.longestSeen?session.longest.toFixed(1)+' s':'—'
+  };
+  for(const [id,value] of Object.entries(values)){
+    setText(id,value);setText('measure'+id[0].toUpperCase()+id.slice(1),value);
+  }
+  for(const [id,present] of Object.entries(metricPresence())){
+    const btn=$('reset'+id),disabled=held||!present;
+    if(btn.disabled!==disabled)btn.disabled=disabled;
+  }
   setText('pitchStd',session.stats?session.stats.std.toFixed(1)+' cent':'—');
   setText('pitchSpan',session.stats?session.stats.span.toFixed(1)+' cent':'—');
 }
+function resetSessionMetric(id){
+  if(held||!Object.prototype.hasOwnProperty.call(metricResetLabels,id)||!metricPresence()[id])return;
+  const after=session.t??-Infinity;
+  if(id==='InstantMin'||id==='InstantRange')session.instantLow=0;
+  if(id==='InstantMax'||id==='InstantRange')session.instant=0;
+  if(id==='StableMin'||id==='StableRange'){session.lowestStable=0;session.stableLowAfter=after;}
+  if(id==='StableMax'||id==='StableRange'){session.highestStable=0;session.stableHighAfter=after;}
+  if(id==='Duration'){session.start=null;session.duration=0;}
+  if(id==='Longest'){session.longest=0;session.longestStart=null;session.longestSeen=false;}
+  setText('metricResetStatus',metricResetLabels[id]+'をリセットしました。');
+  renderSessionStats();
+}
+for(const id of Object.keys(metricResetLabels))$('reset'+id).addEventListener('click',()=>resetSessionMetric(id));
 function setHold(value){
   if(value&&(!active||!current||noiseTrial))return;
   if(held===value)return;
@@ -233,11 +270,13 @@ function setHold(value){
   $('noiseReset').disabled=!active||held||!ambientProfile;
   setText('state',held?'ホールド中':active?'測定中':'停止中');
   if(!held){clearDetection();setText('level','—');}
+  renderSessionStats();
   if(viewName==='analysis')redrawAnalysis();
 }
 function resetAnalysis(){
   if(held)setHold(false);
   session=newSession();lastSpectrum=null;historyView.clock=null;historyView.lastDraw=-Infinity;
+  setText('metricResetStatus','ホールド中はリセットできません。');
   resetAcoustic();
   setText('spectrumStatus','マイク測定を開始するとスペクトルを表示します。');
   renderSessionStats();redrawAnalysis();

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=E003">
+<link rel="stylesheet" href="style.css?v=M1">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 E-003">DEV · E-003</span>
+    <span class="dev-tag" aria-label="検証専用 M-1">DEV · M-1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -42,10 +42,6 @@
         <p class="muted" id="confidenceDetail">音程の正確性を保証する評価ではありません。</p>
         <p class="status" id="status" role="status">HTTPSのページでマイクを許可してください。</p>
       </div>
-      <div class="grid">
-        <div class="metric panel"><small>今回の最低ピーク候補</small><b id="min">—</b></div>
-        <div class="metric panel"><small>最高ピーク候補（従来）</small><b id="max">—</b></div>
-      </div>
       <div class="controls measure-actions">
         <button class="main" id="start" type="button">マイク開始</button>
         <button id="stop" type="button" disabled>停止</button>
@@ -53,6 +49,28 @@
         <button id="capture" type="button" disabled>測定値を記録欄へ</button>
       </div>
       <p class="status" id="holdStatus" role="status">測定値ホールドで表示・集計を固定できます。</p>
+      <div class="panel">
+        <div class="spread"><h2>音域・持続時間</h2><small>今回の測定</small></div>
+        <div class="grid measure-session-grid">
+          <div class="stat"><small>瞬間最低音候補</small><b id="measureInstantMin">—</b><button type="button" id="resetInstantMin" aria-label="瞬間最低音をリセット" disabled>リセット</button></div>
+          <div class="stat"><small>瞬間最高音候補</small><b id="measureInstantMax">—</b><button type="button" id="resetInstantMax" aria-label="瞬間最高音をリセット" disabled>リセット</button></div>
+          <div class="stat"><small>安定最低音候補</small><b id="measureStableMin">—</b><button type="button" id="resetStableMin" aria-label="安定最低音をリセット" disabled>リセット</button></div>
+          <div class="stat"><small>安定最高音候補</small><b id="measureStableMax">—</b><button type="button" id="resetStableMax" aria-label="安定最高音をリセット" disabled>リセット</button></div>
+          <div class="stat"><small>瞬間音域幅</small><b id="measureInstantRange">—</b><button type="button" id="resetInstantRange" aria-label="瞬間上下限をリセット" disabled>上下限リセット</button></div>
+          <div class="stat"><small>安定音域幅</small><b id="measureStableRange">—</b><button type="button" id="resetStableRange" aria-label="安定上下限をリセット" disabled>上下限リセット</button></div>
+          <div class="stat"><small>連続検出時間</small><b id="measureDuration">—</b><button type="button" id="resetDuration" aria-label="連続検出時間をリセット" disabled>リセット</button></div>
+          <div class="stat"><small>最長連続検出時間</small><b id="measureLongest">—</b><button type="button" id="resetLongest" aria-label="最長連続検出時間をリセット" disabled>リセット</button></div>
+        </div>
+        <p class="muted">瞬間：1回の検出。安定：0.5秒以上、信頼度が中以上、音程幅35 cent以内の区間の平均。音域幅は上下限の周波数比を半音に換算した値。上下限の一方をリセットした場合、両方が揃い正しい順序になるまで幅は表示しません。</p>
+        <p class="muted">持続時間は無音・未検出で区切ります。連続時間と最長時間は個別リセット後、それぞれ次の検出から計測します。リセットは今回の計測値のみで、履歴や研究記録は削除しません。</p>
+        <p class="status" id="metricResetStatus" role="status">ホールド中はリセットできません。</p>
+      </div>
+      <details class="panel legacy-metrics"><summary>従来のピーク集計</summary>
+      <div class="grid">
+        <div class="metric panel"><small>最低ピーク候補（従来）</small><b id="min">—</b></div>
+        <div class="metric panel"><small>最高ピーク候補（従来）</small><b id="max">—</b></div>
+      </div>
+      </details>
       <div class="panel">
         <div class="spread"><h2><label class="inline-label" for="sensitivity">検出感度</label></h2><strong class="accent" id="sensitivityValue">50%</strong></div>
         <input id="sensitivity" type="range" min="0" max="100" step="5" value="50">
@@ -111,10 +129,14 @@
       </div>
       <div class="analysis-pane" id="analysisPanePitch" role="region" aria-label="音程" hidden>
       <div class="panel">
-        <div class="spread"><h2>最高音・持続時間</h2><small>今回の測定</small></div>
+        <div class="spread"><h2>音域・持続時間</h2><small>今回の測定</small></div>
         <div class="grid analysis-metrics">
+          <div class="stat"><small>瞬間最低音候補</small><b id="instantMin">—</b></div>
           <div class="stat"><small>瞬間最高音候補</small><b id="instantMax">—</b></div>
+          <div class="stat"><small>安定最低音候補</small><b id="stableMin">—</b></div>
           <div class="stat"><small>安定最高音候補</small><b id="stableMax">—</b></div>
+          <div class="stat"><small>瞬間音域幅</small><b id="instantRange">—</b></div>
+          <div class="stat"><small>安定音域幅</small><b id="stableRange">—</b></div>
           <div class="stat"><small>連続検出時間</small><b id="duration">—</b></div>
           <div class="stat"><small>最長連続検出時間</small><b id="longest">—</b></div>
         </div>
@@ -268,6 +290,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=E003"></script>
+<script src="app.js?v=M1"></script>
 </body>
 </html>

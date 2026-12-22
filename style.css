@@ -247,3 +247,14 @@ body {overflow-anchor:none}
 .analysis-switch button {min-width:0;height:44px;min-height:44px;padding:4px 2px;font-size:12px;white-space:nowrap}
 .analysis-switch button[aria-pressed="true"] {background:var(--accent);color:var(--bg);border-color:var(--accent)}
 @media(max-width:350px){.analysis-switch button{font-size:11px}}
+
+/* M-1: compact session metrics and individually resettable results. */
+.measure-session-grid {gap:8px}
+.measure-session-grid .stat {min-width:0;gap:6px}
+.measure-session-grid .stat>small {line-height:1.5;min-height:3em}
+.measure-session-grid .stat b {display:block;font-variant-numeric:tabular-nums;line-height:1.3;height:2.6em;min-height:2.6em;max-height:2.6em;overflow:auto;overflow-wrap:anywhere}
+.measure-session-grid button {min-height:44px;height:44px;padding:4px;font-size:12px;white-space:nowrap}
+#metricResetStatus {display:block;line-height:18px;height:36px;min-height:36px;max-height:36px;overflow:auto}
+.legacy-metrics summary {cursor:pointer;color:var(--muted);font-size:13px;min-height:32px}
+.legacy-metrics[open] summary {margin-bottom:8px}
+@media(max-width:350px){.measure-session-grid .stat b {font-size:15px}}

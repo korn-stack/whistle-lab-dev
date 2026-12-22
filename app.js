@@ -89,6 +89,7 @@ function syncReferenceControls(){
   $('ref').disabled=locked;
   $('targetTolerance').disabled=locked;$('tunerResponse').disabled=locked;
   $('referencePlay').disabled=Boolean(job)||active||$('start').disabled||!targetFrequency();
+  $('referenceAlternate').disabled=$('referencePlay').disabled;
   $('referenceStop').disabled=!job||job.finishing;
 }
 function describeReferenceAvailability(){
@@ -98,26 +99,69 @@ function describeReferenceAvailability(){
 function refreshTargetSettings(reset=false){
   updateTunerDisplay(reset);syncReferenceControls();describeReferenceAvailability();
 }
+// M-2-003: keep automatic microphone routing; request playback only for a tone.
+function setAudioSessionType(type){
+  try{
+    if(navigator.audioSession&&navigator.audioSession.type!==type)navigator.audioSession.type=type;
+  }catch{} // Unsupported or restricted browsers retain their automatic routing.
+}
+function referenceWave(hz){
+  // 1 second, 48kHz mono PCM, same 0.05 peak and envelope as the oscillator.
+  const rate=48000,buffer=new ArrayBuffer(44+rate*2),d=new DataView(buffer);
+  const str=(offset,value)=>{for(let i=0;i<value.length;i++)d.setUint8(offset+i,value.charCodeAt(i));};
+  str(0,'RIFF');d.setUint32(4,36+rate*2,true);str(8,'WAVE');str(12,'fmt ');
+  d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,rate,true);d.setUint32(28,rate*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);
+  str(36,'data');d.setUint32(40,rate*2,true);
+  for(let i=0;i<rate;i++){
+    const t=i/rate,envelope=Math.max(0,Math.min(1,t/.03,(1-t)/.06));
+    d.setInt16(44+i*2,Math.round(32767*.05*envelope*Math.sin(2*Math.PI*hz*t)),true);
+  }
+  return new Blob([buffer],{type:'audio/wav'});
+}
 async function finishReferenceTone(job,message){
   if(referencePlayback!==job||job.finishing)return;
   job.finishing=true;syncReferenceControls();
   try{job.osc?.stop();}catch{}
   try{job.osc?.disconnect();job.gain?.disconnect();}catch{}
-  try{await job.audio?.close();}catch{
-    // If closing fails, keep measurement blocked rather than risk feeding the speaker into it.
+  try{
+    if(job.media){
+      job.media.onended=null;job.media.onerror=null;
+      job.media.pause();job.media.removeAttribute('src');job.media.load();
+    }
+    if(job.url){URL.revokeObjectURL(job.url);job.url=null;}
+    await job.audio?.close();
+  }catch{
+    // If cleanup fails, stay locked rather than start measuring playback.
     setText('referenceStatus','音声出力を終了できません。ページを開き直してください。');return;
   }
   if(referencePlayback!==job)return;
+  setAudioSessionType('auto');
   referencePlayback=null;setControlDisabled('start',false);setText('state','停止中');
   syncReferenceControls();setText('referenceStatus',message);
 }
-async function playReferenceTone(){
+async function playReferenceTone(alternate=false){
   const hz=targetFrequency();
-  if(!hz||active||referencePlayback||$('start').disabled)return;
-  const job={audio:null,osc:null,gain:null,finishing:false};
+  if(!hz||active||stream||ctx||referencePlayback||$('start').disabled)return;
+  const job={audio:null,osc:null,gain:null,media:null,url:null,finishing:false};
   referencePlayback=job;setControlDisabled('start',true);setText('state','基準音準備');
   syncReferenceControls();setText('referenceStatus','基準音を準備しています。');
+  // Bound a stalled resume/play; do not report an inaudible output as proven audible.
+  setTimeout(()=>{if(referencePlayback===job&&!job.finishing)finishReferenceTone(job,'再生できません：応答がありません。別方式または再試行を選んでください。');},5000);
   try{
+    setAudioSessionType('playback');
+    if(alternate){
+      // Explicit user gesture; independent HTML media path if Web Audio is silent.
+      if(typeof window.Audio!=='function')throw Error('別方式に対応していません。');
+      job.url=URL.createObjectURL(referenceWave(hz));
+      const media=job.media=new window.Audio(job.url);
+      media.onended=()=>finishReferenceTone(job,'基準音の再生が終了しました（別方式）。');
+      media.onerror=()=>finishReferenceTone(job,'再生できません：別方式の音声エラー。');
+      await media.play();
+      if(referencePlayback!==job||job.finishing)return;
+      setText('state','基準音再生');setText('referenceStatus',hz.toFixed(2)+' Hzを再生中（別方式）。');
+      return;
+    }
     const AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)throw Error('Web Audio非対応です。');
     job.audio=new AC();await job.audio.resume();
@@ -129,11 +173,9 @@ async function playReferenceTone(){
     gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.05,t+.03);
     gain.gain.setValueAtTime(.05,t+.94);gain.gain.linearRampToValueAtTime(0,t+1);
     osc.connect(gain);gain.connect(job.audio.destination);
-    osc.onended=()=>finishReferenceTone(job,'基準音の再生が終了しました。');
+    osc.onended=()=>finishReferenceTone(job,'基準音の再生が終了しました。無音の場合は別方式を試してください。');
     osc.start(t);osc.stop(t+1);
     setText('state','基準音再生');setText('referenceStatus',hz.toFixed(2)+' Hzを再生中。');
-    // Token check prevents an old watchdog from affecting a subsequent session.
-    setTimeout(()=>{if(referencePlayback===job&&!job.finishing)finishReferenceTone(job,'基準音の再生を終了しました。');},2500);
   }catch(e){await finishReferenceTone(job,'再生できません：'+e.message);}
 }
 // STEP 8-4-C-01: software detection thresholds. Values are provisional, not calibrated SPL.
@@ -693,6 +735,7 @@ async function start(){
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('マイク利用にはHTTPSのWebページが必要です。');
     const AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)throw Error('Web Audio非対応です。');
+    setAudioSessionType('auto');
     ctx=new AC();await ctx.resume();
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
     await ctx.resume();
@@ -756,6 +799,7 @@ async function stop(){
   stream?.getTracks().forEach(t=>t.stop());
   try{source?.disconnect();await ctx?.close();}catch{}
   stream=ctx=an=source=null;
+  setAudioSessionType('auto');
   clearDetection();
   setControlDisabled('start',false);setControlDisabled('stop',true);setText('state','停止中');
   syncReferenceControls();describeReferenceAvailability();
@@ -856,7 +900,8 @@ $('targetNote').addEventListener('change',()=>refreshTargetSettings(true));
 $('targetCustomHz').addEventListener('input',()=>refreshTargetSettings(true));
 $('targetTolerance').addEventListener('change',()=>refreshTargetSettings(false));
 $('tunerResponse').addEventListener('change',()=>refreshTargetSettings(true));
-$('referencePlay').addEventListener('click',playReferenceTone);
+$('referencePlay').addEventListener('click',()=>playReferenceTone(false));
+$('referenceAlternate').addEventListener('click',()=>playReferenceTone(true));
 $('referenceStop').addEventListener('click',()=>{if(referencePlayback)return finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');});
 refreshTargetSettings(true);
 openView('measure');

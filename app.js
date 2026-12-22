@@ -73,7 +73,9 @@ function updateTunerDisplay(reset=false){
   }
   const key=target?'target:'+target:'nearest:'+current.name;
   const value=Math.max(-50,Math.min(50,difference?difference.cents:current.cents));
-  const alpha=({fast:1,normal:.45,smooth:.20})[$('tunerResponse').value]??1;
+  // M-2-002: per-display-update gain; only the clamped visual needle is smoothed.
+  // At the existing 100ms measurement cadence: instant, ~0.3s, ~0.7s, ~2.2s to 90%.
+  const alpha=({instant:1,fast:.65,normal:.30,smooth:.10})[$('tunerResponse').value]??1;
   tunerNeedle=reset||tunerNeedle===null||key!==tunerNeedleKey?value:tunerNeedle+alpha*(value-tunerNeedle);
   tunerNeedleKey=key;
   const left=(50+tunerNeedle)+'%';

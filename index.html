@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=E002">
+<link rel="stylesheet" href="style.css?v=E003">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 E-002">DEV · E-002</span>
+    <span class="dev-tag" aria-label="検証専用 E-003">DEV · E-003</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -67,7 +67,7 @@
         <p class="status" id="noiseStatus" role="status">マイク開始後に測定できます。</p>
       </div>
       <div class="controls quick-links">
-        <button type="button" data-view="analysis">スペクトルを見る</button>
+        <button type="button" id="spectrumLink" data-view="analysis">スペクトルを見る</button>
         <button type="button" data-view="settings">測定条件</button>
       </div>
       <p class="muted footnote">周波数候補を信号の明瞭さ・スペクトル形状・継続性から選択します。倍音・他の音を誤検出する可能性があり、音域や精度の確定値ではありません。</p>
@@ -82,7 +82,14 @@
           <button id="analysisCapture" type="button" disabled>測定値を添付</button>
         </div>
         <p class="status" id="analysisStatus" role="status">HTTPSのページでマイクを許可してください。</p>
+        <div class="analysis-switch" role="group" aria-label="分析分類">
+          <button type="button" id="analysisSwitchFrequency" aria-controls="analysisPaneFrequency" aria-pressed="true">周波数</button>
+          <button type="button" id="analysisSwitchPitch" aria-controls="analysisPanePitch" aria-pressed="false">音程</button>
+          <button type="button" id="analysisSwitchTone" aria-controls="analysisPaneTone" aria-pressed="false">音色</button>
+          <button type="button" id="analysisSwitchTime" aria-controls="analysisPaneTime" aria-pressed="false">時間解析</button>
+        </div>
       </div>
+      <div class="analysis-pane" id="analysisPaneFrequency" role="region" aria-label="周波数">
       <div class="panel">
         <div class="spread"><h2>周波数スペクトル</h2><span class="tag">FFT</span></div>
         <label for="spectrumRange" class="inline-label">表示周波数範囲（Hz）</label>
@@ -97,6 +104,12 @@
         <canvas id="spectrum" aria-label="周波数スペクトル（相対レベル）"></canvas>
         <p class="muted" id="spectrumStatus">マイク測定を開始するとスペクトルを表示します。</p>
       </div>
+      <div class="panel">
+        <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>
+        <p class="muted">能力評価は未実装です。基音・倍音分析は「音色」で、環境雑音測定は測定タブで行えます。</p>
+      </div>
+      </div>
+      <div class="analysis-pane" id="analysisPanePitch" role="region" aria-label="音程" hidden>
       <div class="panel">
         <div class="spread"><h2>最高音・持続時間</h2><small>今回の測定</small></div>
         <div class="grid analysis-metrics">
@@ -133,6 +146,8 @@
         <p class="muted" id="stabilityStatus">0.5秒以上の連続検出で表示します。値が小さいほど音程の変動が少ない目安です。</p>
         <p class="muted">これらの分析結果はセッション内のみ。研究記録の保存形式は従来通りです。</p>
       </div>
+      </div>
+      <div class="analysis-pane" id="analysisPaneTone" role="region" aria-label="音色" hidden>
       <div class="panel acoustic-panel" id="harmonicPanel">
         <div class="spread"><h2>基音・倍音分析</h2><small>ピーク候補</small></div>
         <div class="stat"><small>基音候補</small><b id="fundamentalCandidate">—</b></div>
@@ -163,6 +178,8 @@
         <small id="acousticBand">200–20,000 Hz（上限は機器依存）</small>
         <p class="muted">補正前のFFTから検出ピーク周辺を集計した目安です。その他には背景音・息・漏れ成分・H9以上なども含まれます。校正済みのTHD、SNR、音圧ではありません。</p>
       </div>
+      </div>
+      <div class="analysis-pane" id="analysisPaneTime" role="region" aria-label="時間解析" hidden>
       <div class="panel">
         <div class="spread"><h2>スペクトログラム</h2><small>時間 × 周波数</small></div>
         <div class="grid">
@@ -175,9 +192,6 @@
         <p class="muted" id="spectrogramStatus">マイク入力の周波数成分を色で表示します。</p>
         <p class="muted">直近最大30秒のFFT表示。音声録音ではありません。マイク停止後は直近の表示を保持し、次の開始・ページ終了で消去されます。</p>
       </div>
-      <div class="panel">
-        <div class="spread"><h2>FFTピーク探索上限</h2><strong id="limit" class="accent">—</strong><small>Hz</small></div>
-        <p class="muted">能力評価は未実装です。基音・倍音分析は上の項目で、環境雑音測定は測定タブで行えます。</p>
       </div>
       <div class="controls"><button class="main" type="button" data-view="measure">測定画面へ</button></div>
     </section>
@@ -254,6 +268,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=E002"></script>
+<script src="app.js?v=E003"></script>
 </body>
 </html>

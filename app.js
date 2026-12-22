@@ -315,7 +315,7 @@ function updateHistoryControls(){
 function advanceHistory(t){
   if(!active||held||!Number.isFinite(t)||session.t===null)return;
   historyView.clock=Math.max(session.t,historyView.clock??session.t,t);
-  if(viewName!=='analysis'||t-historyView.lastDraw+.5<1000/historyView.fps)return;
+  if(viewName!=='analysis'||analysisPane!=='pitch'||t-historyView.lastDraw+.5<1000/historyView.fps)return;
   historyView.lastDraw=t;drawHistory();
 }
 function drawHistory(){
@@ -518,8 +518,14 @@ function drawSpectrogram(){
 }
 
 function redrawAnalysis(){
-  if(lastSpectrum)drawSpectrum();else graphContext('spectrum');
-  drawHistory();renderAcoustic();drawSpectrogram();
+  // Cached data is shared; repaint the visible canvas after a pane becomes visible.
+  if(analysisPane==='frequency'){
+    if(lastSpectrum)drawSpectrum();else graphContext('spectrum');
+  }else if(analysisPane==='pitch'){drawHistory();}
+  else if(analysisPane==='tone'){renderAcoustic();}
+  else if(analysisPane==='time'){drawSpectrogram();}
+  // Keep live acoustic text synchronized even when its pane is hidden.
+  if(analysisPane!=='tone')renderAcoustic();
 }
 async function start(){
   if(active)return;
@@ -557,7 +563,7 @@ async function start(){
       setText('limit',Math.floor(Math.min(max,ctx.sampleRate/2-ctx.sampleRate/an.fftSize)));
       draw(bins,ctx.sampleRate,an.fftSize);
       collectSpectrogram(t,bins,ctx.sampleRate,an.fftSize);
-      if(viewName==='analysis')drawSpectrogram();
+      if(viewName==='analysis'&&analysisPane==='time')drawSpectrogram();
       if(noiseTrial){clearDetection(t);trackFrame(t,null);collectNoise(bins,rms);return;}
       const p=peakOf(bins,ctx.sampleRate,an.fftSize,min,max,{sensitivity,rms,ambient:ambientProfile,previousHz:previous});
       if(!p){clearDetection(t);trackFrame(t,null);return;}
@@ -636,6 +642,26 @@ window.addEventListener('resize',()=>{if(viewName==='analysis')redrawAnalysis();
 // STEP 8-4-B-01: presentation/navigation only.
 const viewLabels={measure:'リアルタイム測定',analysis:'音響分析',experiment:'実験室',records:'研究記録',settings:'設定'};
 let viewName='measure';
+// E-003: four internal views, preserving the same session and analysis settings.
+const analysisPanes={frequency:'Frequency',pitch:'Pitch',tone:'Tone',time:'Time'};
+let analysisPane='frequency';
+function openAnalysisPane(name){
+  if(!Object.prototype.hasOwnProperty.call(analysisPanes,name))return;
+  analysisPane=name;
+  for(const [key,suffix] of Object.entries(analysisPanes)){
+    $('analysisPane'+suffix).hidden=key!==name;
+    $('analysisSwitch'+suffix).setAttribute('aria-pressed',String(key===name));
+  }
+  if(viewName==='analysis'){
+    historyView.lastDraw=-Infinity;
+    window.scrollTo({top:0,behavior:'auto'});
+    redrawAnalysis();
+  }
+}
+for(const [name,suffix] of Object.entries(analysisPanes)){
+  $('analysisSwitch'+suffix).addEventListener('click',()=>openAnalysisPane(name));
+}
+
 function openView(name){
   if(!Object.prototype.hasOwnProperty.call(viewLabels,name))return;
   viewName=name;
@@ -652,7 +678,7 @@ function openView(name){
   }
   window.scrollTo({top:0,behavior:'auto'});
 }
-for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>openView(b.dataset.view));
+for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>{if(b.id==='spectrumLink')openAnalysisPane('frequency');openView(b.dataset.view);});
 // Preserve the original capture handler and only navigate after a real capture.
 $('capture').addEventListener('click',()=>{if(capture)openView('experiment');});
 // E-002: proxy to the existing buttons synchronously; one microphone/session/capture path.

@@ -286,3 +286,8 @@ body {overflow-anchor:none}
 #targetMatch {font-size:13px;font-weight:700;line-height:18px;height:28px;min-height:28px;flex:0 0 9em}
 #targetMatch[data-match="yes"] {background:#21633F;color:#F0FFF3;border-color:#9BE8AC}
 #targetMatch[data-match="no"] {border-color:#B58A4A}
+
+/* M-2-004: fixed countdown geometry; duration and gain settings are playback-only. */
+.reference-countdown {display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);height:44px;padding:8px 10px}
+#referenceRemaining {font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#referenceVolumeValue {font-size:13px;color:var(--accent);white-space:nowrap}

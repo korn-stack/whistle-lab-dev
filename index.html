@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=M2-003">
+<link rel="stylesheet" href="style.css?v=M2-004">
 </head>
 <body>
 <div class="app-shell">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 M-2-003">DEV · M-2-003</span>
+    <span class="dev-tag" aria-label="検証専用 M-2-004">DEV · M-2-004</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -74,10 +74,16 @@
           <div><label for="targetTolerance">許容誤差</label><select id="targetTolerance"><option value="5">±5 cent</option><option value="10" selected>±10 cent</option><option value="20">±20 cent</option><option value="30">±30 cent</option><option value="50">±50 cent</option></select></div>
           <div><label for="tunerResponse">針の反応速度</label><select id="tunerResponse"><option value="instant" selected>瞬時</option><option value="fast">高速</option><option value="normal">標準</option><option value="smooth">滑らか</option></select></div>
         </div>
+        <label for="referenceDuration">基準音の再生時間</label>
+        <select id="referenceDuration"><option value="1" selected>1秒</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="30">30秒</option><option value="custom">任意（1〜60秒）</option><option value="continuous">連続（停止まで）</option></select>
+        <div id="referenceCustomField" hidden><label for="referenceCustomSeconds">任意時間（秒）</label><input id="referenceCustomSeconds" type="number" inputmode="numeric" min="1" max="60" step="1" value="15" disabled></div>
+        <div class="spread"><label for="referenceVolume">基準音の音量（従来比）</label><b id="referenceVolumeValue">100%</b></div>
+        <input id="referenceVolume" type="range" min="0" max="100" step="5" value="100" aria-label="基準音の音量（従来比）">
+        <div class="reference-countdown"><small>再生残り時間</small><b id="referenceRemaining">—</b></div>
         <div class="grid reference-actions"><button type="button" id="referencePlay" disabled>基準音を再生</button><button type="button" id="referenceStop" disabled>基準音を停止</button></div>
         <button type="button" id="referenceAlternate" disabled>音が鳴らない時：別方式で再生</button>
         <p class="status" id="referenceStatus" role="status">目標音を選んでください。</p>
-        <p class="muted">再生は約1秒の正弦波。小さい音量から確認してください。無音の場合は別方式を選べます。基準音再生中はマイク測定を停止し、音が測定に混ざらないようにします。針の平滑化は表示専用。数値・測定結果には適用しません。速度の違いは、目標音との差が±50 cent以内で変化するときに確認しやすくなります。</p>
+        <p class="muted">正弦波を設定時間だけ再生します。音量100%は従来の基準音と同じ出力です。端末の音量は小さめから確認してください。時間と音量は再生前に調整できます。無音の場合は別方式を選べます。基準音再生中はマイク測定を停止し、音が測定に混ざらないようにします。針の平滑化は表示専用。数値・測定結果には適用しません。速度の違いは、目標音との差が±50 cent以内で変化するときに確認しやすくなります。</p>
       </div>
       <div class="panel">
         <div class="spread"><h2>音域・持続時間</h2><small>今回の測定</small></div>
@@ -320,6 +326,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=M2-003"></script>
+<script src="app.js?v=M2-004"></script>
 </body>
 </html>

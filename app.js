@@ -911,15 +911,142 @@ for(const [name,suffix] of Object.entries(analysisPanes)){
   $('analysisSwitch'+suffix).addEventListener('click',()=>openAnalysisPane(name));
 }
 
+// T-1: session-only practice clock. No audio, microphone, or research storage dependency.
+const practicePresets=[10,30,60,180,300,600];
+const practiceClock={mode:'timer',phase:'idle',duration:60000,elapsed:0,base:0,startedAt:0,token:0,laps:[]};
+const practiceLocked=()=>practiceClock.phase==='running'||practiceClock.phase==='paused';
+function practiceDuration(){
+  const value=Number($('practiceSeconds').value);
+  return Number.isInteger(value)&&value>=1&&value<=86400?value*1000:null;
+}
+function practiceElapsed(now=Date.now()){
+  const c=practiceClock;
+  if(c.phase==='running')c.elapsed=Math.max(c.elapsed,c.base+Math.max(0,now-c.startedAt));
+  if(c.mode==='timer'&&c.duration!==null)c.elapsed=Math.min(c.elapsed,c.duration);
+  return c.elapsed;
+}
+function practiceFormat(ms,hundredths=false){
+  const total=hundredths?Math.floor(Math.max(0,ms)/1000):Math.ceil(Math.max(0,ms)/1000);
+  const h=String(Math.floor(total/3600)).padStart(2,'0'),m=String(Math.floor(total%3600/60)).padStart(2,'0'),sec=String(total%60).padStart(2,'0');
+  return h+':'+m+':'+sec+(hundredths?'.'+String(Math.floor(Math.max(0,ms)%1000/10)).padStart(2,'0'):'');
+}
+function practiceRenderLaps(){
+  const out=$('practiceLaps'),laps=practiceClock.laps;
+  out.replaceChildren();
+  setText('practiceLapCount',laps.length+'件');
+  if(!laps.length){const p=document.createElement('p');p.textContent='まだラップはありません。';p.setAttribute('class','muted');out.append(p);return;}
+  for(let i=laps.length-1;i>=0;i--){
+    const row=document.createElement('div'),label=document.createElement('span'),split=document.createElement('b'),total=document.createElement('small');
+    row.setAttribute('class','practice-lap-row');
+    label.textContent='Lap '+(i+1);split.textContent=practiceFormat(laps[i]-(i?laps[i-1]:0),true);total.textContent='累計 '+practiceFormat(laps[i],true);
+    row.append(label,split,total);out.append(row);
+  }
+}
+function practiceDisabled(id,value){const el=$(id);if(el.disabled!==value)el.disabled=value;}
+function practiceHidden(id,value){const el=$(id);if(el.hidden!==value)el.hidden=value;}
+function practicePressed(id,value){const el=$(id),text=String(value);if(el.getAttribute?.('aria-pressed')!==text)el.setAttribute('aria-pressed',text);}
+function renderPracticeClock(now=Date.now()){
+  const c=practiceClock,elapsed=practiceElapsed(now);
+  if(c.mode==='timer'&&c.phase==='running'&&c.duration!==null&&elapsed>=c.duration){c.phase='finished';c.token++;}
+  const timer=c.mode==='timer',locked=practiceLocked();
+  const time=timer?(c.duration===null?'—':practiceFormat(c.duration-elapsed)):practiceFormat(elapsed,true);
+  const phaseText=({idle:'停止中',running:'計測中',paused:'一時停止中',stopped:'終了',finished:'タイマー終了'})[c.phase];
+  const status=timer&&c.duration===null?'1〜86,400秒の整数を入力してください。':phaseText;
+  setText('practiceTimeLabel',timer?'残り時間':'経過時間');
+  setText('practiceTime',time);setText('practiceState',status);
+  if($('practiceDisplay').dataset.phase!==c.phase)$('practiceDisplay').dataset.phase=c.phase;
+  for(const [id,selected] of [['practiceTimerMode',timer],['practiceStopwatchMode',!timer]]){
+    practicePressed(id,selected);practiceDisabled(id,locked);
+  }
+  practiceHidden('practiceTimerSettings',!timer);practiceHidden('practiceLapArea',timer);
+  practiceDisabled('practiceSeconds',locked);
+  for(const sec of practicePresets){
+    practiceDisabled('practicePreset'+sec,locked);practicePressed('practicePreset'+sec,c.duration===sec*1000);
+  }
+  practiceDisabled('practiceStart',c.phase==='running'||(timer&&c.duration===null));
+  setText('practiceStart',c.phase==='paused'?'再開':'開始');
+  practiceDisabled('practicePause',c.phase!=='running');
+  practiceDisabled('practiceStop',!locked);
+  practiceDisabled('practiceReset',false);
+  practiceDisabled('practiceLap',timer||c.phase!=='running'||c.laps.length>=200);
+  const showMini=c.phase!=='idle'&&$('view-training').hidden;
+  practiceHidden('practiceMini',!showMini);
+  if($('appShell').dataset.practiceBar!==(showMini?'yes':'no'))$('appShell').dataset.practiceBar=showMini?'yes':'no';
+  setText('practiceMiniState',(timer?'タイマー':'ストップウォッチ')+'・'+phaseText);
+  setText('practiceMiniTime',time);
+}
+function practiceSchedule(token){
+  setTimeout(()=>{
+    const c=practiceClock;if(token!==c.token||c.phase!=='running')return;
+    renderPracticeClock();
+    if(token===c.token&&c.phase==='running')practiceSchedule(token);
+  },practiceClock.mode==='timer'?100:50);
+}
+function practiceClear(){
+  const c=practiceClock;c.token++;c.phase='idle';c.elapsed=0;c.base=0;c.startedAt=0;c.laps=[];
+  c.duration=practiceDuration();practiceRenderLaps();renderPracticeClock();
+}
+function practiceSelectMode(mode){
+  if(practiceLocked()||mode===practiceClock.mode)return;
+  practiceClock.mode=mode;practiceClear();
+}
+function practiceConfigure(){
+  if(practiceLocked())return;
+  practiceClear();
+}
+function practiceStart(){
+  const c=practiceClock;if(c.phase==='running'||(c.mode==='timer'&&c.duration===null))return;
+  if(c.phase!=='paused'){c.elapsed=0;c.laps=[];practiceRenderLaps();}
+  c.base=c.elapsed;c.startedAt=Date.now();c.phase='running';const token=++c.token;
+  renderPracticeClock();practiceSchedule(token);
+}
+function practicePause(){
+  const c=practiceClock;if(c.phase!=='running')return;
+  renderPracticeClock();if(c.phase!=='running')return;
+  c.phase='paused';c.token++;renderPracticeClock();
+}
+function practiceStop(){
+  const c=practiceClock;if(!practiceLocked())return;
+  renderPracticeClock();if(!practiceLocked())return;
+  c.phase='stopped';c.token++;renderPracticeClock();
+}
+function practiceLap(){
+  const c=practiceClock;if(c.mode!=='stopwatch'||c.phase!=='running'||c.laps.length>=200)return;
+  c.laps.push(practiceElapsed());practiceRenderLaps();renderPracticeClock();
+}
+function openPracticeTools(){
+  // Keep the existing five primary navigation destinations.
+  openView('measure');
+  $('view-measure').hidden=true;$('view-training').hidden=false;
+  setText('pageLabel','練習ツール');renderPracticeClock();window.scrollTo({top:0,behavior:'auto'});
+}
+$('practiceOpen').addEventListener('click',openPracticeTools);
+$('practiceMiniOpen').addEventListener('click',openPracticeTools);
+$('practiceBack').addEventListener('click',()=>openView('measure'));
+$('practiceTimerMode').addEventListener('click',()=>practiceSelectMode('timer'));
+$('practiceStopwatchMode').addEventListener('click',()=>practiceSelectMode('stopwatch'));
+for(const sec of practicePresets)$('practicePreset'+sec).addEventListener('click',()=>{if(!practiceLocked()){$('practiceSeconds').value=String(sec);practiceConfigure();}});
+$('practiceSeconds').addEventListener('input',practiceConfigure);
+$('practiceStart').addEventListener('click',practiceStart);
+$('practicePause').addEventListener('click',practicePause);
+$('practiceStop').addEventListener('click',practiceStop);
+$('practiceReset').addEventListener('click',practiceClear);
+$('practiceLap').addEventListener('click',practiceLap);
+window.addEventListener('pageshow',()=>renderPracticeClock());
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)renderPracticeClock();});
+practiceRenderLaps();
+
 function openView(name){
   if(!Object.prototype.hasOwnProperty.call(viewLabels,name))return;
   viewName=name;
+  $('view-training').hidden=true;
   for(const key of Object.keys(viewLabels))$('view-'+key).hidden=key!==name;
   for(const b of document.querySelectorAll('.bottom-nav [data-view]')){
     if(b.dataset.view===name)b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   }
   setText('pageLabel',viewLabels[name]);
+  renderPracticeClock();
   if(name==='analysis'){
     // Cache is a reference to the latest FFT buffer; redraw a hidden canvas on reveal.
     setText('spectrumStatus',lastSpectrum?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'マイク測定を開始するとスペクトルを表示します。');

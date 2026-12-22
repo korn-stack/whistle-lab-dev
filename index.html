@@ -7,19 +7,20 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=M2-004">
+<link rel="stylesheet" href="style.css?v=T1">
 </head>
 <body>
-<div class="app-shell">
+<div class="app-shell" id="appShell" data-practice-bar="no">
   <header class="app-header">
     <div>
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 M-2-004">DEV · M-2-004</span>
+    <span class="dev-tag" aria-label="検証専用 T-1">DEV · T-1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
+      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・タイマー</button>
       <div class="panel pitch-panel" id="pitchPanel" data-match="none">
         <div class="spread">
           <h2>検出ピークの音名候補</h2>
@@ -317,7 +318,40 @@
       </div>
       <p class="muted footnote">Whistle Lab DEV · 検証専用 · 未校正の研究用試作品。ネットへの録音・研究データ送信なし。</p>
     </section>
+    <section id="view-training" class="view" aria-label="練習ツール" hidden>
+      <div class="panel practice-panel">
+        <div class="spread"><h2>練習ツール</h2><button type="button" id="practiceBack">測定へ戻る</button></div>
+        <div class="grid practice-modes" role="group" aria-label="計時方式"><button type="button" id="practiceTimerMode" aria-pressed="true">タイマー</button><button type="button" id="practiceStopwatchMode" aria-pressed="false">ストップウォッチ</button></div>
+        <div class="practice-display" id="practiceDisplay" data-phase="idle">
+          <small id="practiceTimeLabel">残り時間</small>
+          <div id="practiceTime">00:01:00</div>
+          <p id="practiceState" role="status">停止中</p>
+        </div>
+        <div id="practiceTimerSettings">
+          <div class="practice-presets" role="group" aria-label="タイマー時間">
+            <button type="button" id="practicePreset10" aria-pressed="false">10秒</button><button type="button" id="practicePreset30" aria-pressed="false">30秒</button><button type="button" id="practicePreset60" aria-pressed="true">1分</button>
+            <button type="button" id="practicePreset180" aria-pressed="false">3分</button><button type="button" id="practicePreset300" aria-pressed="false">5分</button><button type="button" id="practicePreset600" aria-pressed="false">10分</button>
+          </div>
+          <label for="practiceSeconds">任意時間（1〜86,400秒）</label>
+          <input type="number" inputmode="numeric" id="practiceSeconds" min="1" max="86400" step="1" value="60">
+        </div>
+        <div class="grid practice-actions">
+          <button type="button" class="main" id="practiceStart">開始</button><button type="button" id="practicePause" disabled>一時停止</button>
+          <button type="button" id="practiceReset">リセット</button><button type="button" id="practiceStop" disabled>終了</button>
+        </div>
+        <div id="practiceLapArea" hidden>
+          <button type="button" id="practiceLap" disabled>ラップを記録</button>
+          <div class="spread"><h2>ラップタイム</h2><small id="practiceLapCount">0件</small></div>
+          <div id="practiceLaps" class="practice-laps"><p class="muted">まだラップはありません。</p></div>
+        </div>
+        <p class="muted">計時はマイク測定と独立しています。終了は画面で通知します。タブを移動しても継続し、画面復帰時に時刻から再計算します。ページを再読み込みすると計時とラップは初期化されます。</p>
+      </div>
+    </section>
   </main>
+  <aside id="practiceMini" class="practice-mini" aria-label="練習ツールの計時状況" hidden>
+    <div class="practice-mini-info"><span id="practiceMiniState" role="status">タイマー・停止中</span><b id="practiceMiniTime">00:01:00</b></div>
+    <button type="button" id="practiceMiniOpen">開く</button>
+  </aside>
   <nav class="bottom-nav" aria-label="メインメニュー">
     <button type="button" data-view="measure" aria-controls="view-measure" aria-current="page"><span class="nav-icon" aria-hidden="true">∿</span><span>測定</span></button>
     <button type="button" data-view="analysis" aria-controls="view-analysis"><span class="nav-icon bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>分析</span></button>
@@ -326,6 +360,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=M2-004"></script>
+<script src="app.js?v=T1"></script>
 </body>
 </html>

@@ -291,3 +291,25 @@ body {overflow-anchor:none}
 .reference-countdown {display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);height:44px;padding:8px 10px}
 #referenceRemaining {font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #referenceVolumeValue {font-size:13px;color:var(--accent);white-space:nowrap}
+
+/* T-1: independent training view; fixed mini display above the existing five-tab nav. */
+.practice-entry {text-align:left;color:var(--accent);min-height:44px}
+.practice-panel #practiceBack {font-size:12px;min-height:44px}
+.practice-modes button[aria-pressed="true"],.practice-presets button[aria-pressed="true"] {border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.practice-display {display:grid;gap:4px;text-align:center;border:1px solid var(--line);border-radius:var(--radius);background:var(--inset);padding:12px;min-height:112px}
+#practiceTime {font-variant-numeric:tabular-nums;font-size:clamp(27px,8vw,40px);line-height:1.3;color:var(--accent);white-space:nowrap}
+#practiceState {min-height:20px;font-size:13px;line-height:20px}
+.practice-display[data-phase="finished"] {border-color:#9BE8AC;background:#18382E}
+.practice-display[data-phase="finished"] #practiceState {color:#9BE8AC;font-weight:700}
+.practice-presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.practice-presets button,.practice-actions button {min-height:44px}
+#practiceLapArea {display:grid;gap:8px}
+.practice-laps {display:grid;gap:4px;max-height:280px;overflow:auto;min-height:40px}
+.practice-lap-row {display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 8px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);padding:8px;font-variant-numeric:tabular-nums}
+.practice-lap-row small {grid-column:1/-1;text-align:right}
+.practice-mini {position:fixed;bottom:calc(var(--nav-height) + env(safe-area-inset-bottom,0px));left:0;right:0;max-width:480px;margin:auto;z-index:19;display:flex;align-items:center;gap:8px;height:60px;background:var(--card);border-top:1px solid var(--line);padding:5px 12px}
+.practice-mini-info {flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+#practiceMiniState {font-size:11px;line-height:16px;white-space:nowrap}
+#practiceMiniTime {font-variant-numeric:tabular-nums;font-size:20px;line-height:25px;color:var(--accent);white-space:nowrap}
+#practiceMiniOpen {min-height:44px;padding:5px 14px}
+#appShell[data-practice-bar="yes"] {padding-bottom:calc(var(--nav-height) + env(safe-area-inset-bottom,0px) + 72px)}

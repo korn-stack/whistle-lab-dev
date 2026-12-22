@@ -52,6 +52,20 @@ function updateTunerDisplay(reset=false){
   const state=match?'yes':difference?'no':'none';
   if($('targetMatch').dataset.match!==state)$('targetMatch').dataset.match=state;
   setText('tunerScaleMode',target?'針：目標音との差（±50 cent）':'針：最寄り音との差（±50 cent）');
+  for(const id of ['pitchPanel','targetPanel']){
+    const panel=$(id);
+    if(panel.dataset.match!==state)panel.dataset.match=state;
+  }
+  setText('pitchTargetSummary',target?'目標 '+target.toFixed(2)+' Hz ｜ ±'+tolerance+' cent':selected?'有効な目標周波数を入力してください':'目標なし');
+  setText('pitchTargetStatus',status);
+  const band=$('toleranceBand');
+  if(band.hidden===Boolean(target))band.hidden=!target;
+  if(target){
+    const half=Math.max(0,Math.min(50,tolerance));
+    const start=(50-half)+'%',width=(2*half)+'%';
+    if(band.style.left!==start)band.style.left=start;
+    if(band.style.width!==width)band.style.width=width;
+  }
   const marker=$('pitchIndicator');
   if(marker.dataset.match!==state)marker.dataset.match=state;
   if(!current||!Number.isFinite(current.cents)){

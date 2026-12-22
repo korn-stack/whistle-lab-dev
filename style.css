@@ -268,3 +268,21 @@ body {overflow-anchor:none}
 .tuner-panel .stat b {display:block;line-height:1.3;height:2.6em;min-height:2.6em;max-height:2.6em;font-variant-numeric:tabular-nums;overflow:auto;overflow-wrap:anywhere}
 .tuner-panel label {margin-top:0}
 #referenceStatus {display:block;line-height:18px;height:54px;min-height:54px;max-height:54px;overflow:auto}
+
+/* M-2-001: tolerance and raw-value verdict, with fixed geometry in every state. */
+.pitch-track {position:relative;height:18px;min-height:18px}
+.pitch-track .pitch-ticks {position:relative;height:18px;z-index:1;opacity:.8}
+.pitch-track::after {content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--ink);z-index:1;pointer-events:none}
+.tolerance-band {position:absolute;top:0;height:18px;background:#286B49;border:1px solid #9BE8AC;border-radius:2px}
+.pitch-track .pitch-indicator {z-index:2;top:-3px;height:24px;width:3px;box-shadow:0 0 0 1px #0B1320}
+#pitchPanel[data-match="yes"] #pitchIndicator {background:#EDF4FF}
+.pitch-target-readout {display:grid;gap:4px;text-align:center;min-width:0}
+#pitchTargetSummary {color:var(--ink);font-size:12px;line-height:18px;height:18px;white-space:nowrap;overflow:hidden}
+#pitchTargetStatus {display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:44px;min-height:44px;max-height:44px;border:1px solid var(--line);border-radius:var(--radius);background:var(--inset);color:var(--ink);font-size:19px;font-weight:700;line-height:1.2;white-space:nowrap}
+.pitch-target-readout>small {height:18px;line-height:18px;white-space:nowrap}
+#pitchPanel[data-match="yes"],#targetPanel[data-match="yes"] {border-color:#9BE8AC;background:#18382E}
+#pitchPanel[data-match="yes"] #pitchTargetStatus {background:#21633F;border-color:#9BE8AC;color:#F0FFF3}
+#pitchPanel[data-match="no"] #pitchTargetStatus {color:#F0CB93;border-color:#B58A4A}
+#targetMatch {font-size:13px;font-weight:700;line-height:18px;height:28px;min-height:28px;flex:0 0 9em}
+#targetMatch[data-match="yes"] {background:#21633F;color:#F0FFF3;border-color:#9BE8AC}
+#targetMatch[data-match="no"] {border-color:#B58A4A}

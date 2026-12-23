@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=T1">
+<link rel="stylesheet" href="style.css?v=R1">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,11 +16,11 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 T-1">DEV · T-1</span>
+    <span class="dev-tag" aria-label="検証専用 R-1">DEV · R-1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
-      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・タイマー</button>
+      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・タイマー・メトロノーム</button>
       <div class="panel pitch-panel" id="pitchPanel" data-match="none">
         <div class="spread">
           <h2>検出ピークの音名候補</h2>
@@ -319,8 +319,11 @@
       <p class="muted footnote">Whistle Lab DEV · 検証専用 · 未校正の研究用試作品。ネットへの録音・研究データ送信なし。</p>
     </section>
     <section id="view-training" class="view" aria-label="練習ツール" hidden>
-      <div class="panel practice-panel">
+      <div class="panel practice-tool-nav">
         <div class="spread"><h2>練習ツール</h2><button type="button" id="practiceBack">測定へ戻る</button></div>
+        <div class="grid practice-modes"><button type="button" id="practiceClockTool" aria-pressed="true">タイマー・時計</button><button type="button" id="practiceMetroTool" aria-pressed="false">メトロノーム</button></div>
+      </div>
+      <div class="panel practice-panel" id="practiceClockPanel">
         <div class="grid practice-modes" role="group" aria-label="計時方式"><button type="button" id="practiceTimerMode" aria-pressed="true">タイマー</button><button type="button" id="practiceStopwatchMode" aria-pressed="false">ストップウォッチ</button></div>
         <div class="practice-display" id="practiceDisplay" data-phase="idle">
           <small id="practiceTimeLabel">残り時間</small>
@@ -346,10 +349,42 @@
         </div>
         <p class="muted">計時はマイク測定と独立しています。終了は画面で通知します。タブを移動しても継続し、画面復帰時に時刻から再計算します。ページを再読み込みすると計時とラップは初期化されます。</p>
       </div>
+      <div class="panel metro-panel" id="practiceMetroPanel" hidden>
+        <h2>メトロノーム</h2>
+        <div class="metro-display">
+          <label for="metroBpm">テンポ（BPM）</label>
+          <div class="metro-tempo">
+            <button type="button" id="metroMinus5">−5</button><button type="button" id="metroMinus1">−1</button>
+            <input type="number" id="metroBpm" min="20" max="300" step="1" value="120" inputmode="numeric">
+            <button type="button" id="metroPlus1">+1</button><button type="button" id="metroPlus5">+5</button>
+          </div>
+          <input type="range" id="metroSlider" min="20" max="300" step="1" value="120" aria-label="BPM調整">
+          <small id="metroBeatLength">1拍 500.0 ms</small>
+          <button type="button" id="metroTap">タップテンポ</button>
+        </div>
+        <div class="grid">
+          <div><label for="metroBeats">拍数</label><select id="metroBeats"><option value="1">1拍</option><option value="2">2拍</option><option value="3">3拍</option><option value="4" selected>4拍</option><option value="5">5拍</option><option value="6">6拍</option><option value="7">7拍</option><option value="8">8拍</option><option value="9">9拍</option><option value="10">10拍</option><option value="11">11拍</option><option value="12">12拍</option></select></div>
+          <div><label for="metroUnit">拍の音符単位</label><select id="metroUnit"><option value="2">2分音符</option><option value="4" selected>4分音符</option><option value="8">8分音符</option></select></div>
+        </div>
+        <small>BPMは選択した1拍の音符単位です（6/8なら8分音符の拍）。</small>
+        <div class="spread"><h2>拍・アクセント</h2><b id="metroSignature">4/4</b></div>
+        <div class="metro-beats" role="group" aria-label="拍のアクセント設定"><button type="button" id="metroBeat1" data-accent="2" data-current="no">1 強</button><button type="button" id="metroBeat2" data-accent="1" data-current="no">2 弱</button><button type="button" id="metroBeat3" data-accent="1" data-current="no">3 弱</button><button type="button" id="metroBeat4" data-accent="1" data-current="no">4 弱</button><button type="button" id="metroBeat5" data-accent="1" data-current="no" hidden>5 弱</button><button type="button" id="metroBeat6" data-accent="1" data-current="no" hidden>6 弱</button><button type="button" id="metroBeat7" data-accent="1" data-current="no" hidden>7 弱</button><button type="button" id="metroBeat8" data-accent="1" data-current="no" hidden>8 弱</button><button type="button" id="metroBeat9" data-accent="1" data-current="no" hidden>9 弱</button><button type="button" id="metroBeat10" data-accent="1" data-current="no" hidden>10 弱</button><button type="button" id="metroBeat11" data-accent="1" data-current="no" hidden>11 弱</button><button type="button" id="metroBeat12" data-accent="1" data-current="no" hidden>12 弱</button></div>
+        <div class="metro-position" id="metroPosition" data-pulse="no">停止中</div>
+        <div class="grid">
+          <div><label for="metroSub">拍の細分化</label><select id="metroSub"><option value="1" selected>1分割</option><option value="2">2分割</option><option value="3">3連符</option><option value="4">4分割</option></select></div>
+          <div><label for="metroSound">クリック音</label><select id="metroSound"><option value="click" selected>電子クリック</option><option value="wood">木製打楽器風</option><option value="beep">電子ビープ</option><option value="visual">視覚のみ（無音）</option></select></div>
+        </div>
+        <div class="spread"><label for="metroVolume">クリック音量</label><b id="metroVolumeValue">60%</b></div>
+        <input type="range" id="metroVolume" min="0" max="100" value="60" step="5" aria-label="クリック音量">
+        <div class="grid"><button class="main" type="button" id="metroStart">開始</button><button type="button" id="metroStop" disabled>停止</button></div>
+        <p class="status" id="metroStatus" role="status">視覚のみはマイク測定と併用できます。</p>
+        <p class="muted">拍を押すと強・弱・無音を設定できます。音声クリックとマイク・基準音は同時使用できません。設定は停止中に変更してください。音量は小さめから確認してください。アプリをバックグラウンドにすると音声版を停止します。</p>
+      </div>
     </section>
   </main>
   <aside id="practiceMini" class="practice-mini" aria-label="練習ツールの計時状況" hidden>
-    <div class="practice-mini-info"><span id="practiceMiniState" role="status">タイマー・停止中</span><b id="practiceMiniTime">00:01:00</b></div>
+    <div class="practice-mini-info" id="practiceMiniClockInfo"><span id="practiceMiniState" role="status">タイマー・停止中</span><b id="practiceMiniTime">00:01:00</b></div>
+    <div class="practice-mini-info" id="practiceMiniMetroInfo" hidden><span id="metroMiniState" data-pulse="no">メトロノーム</span><b id="metroMiniBeat">—</b></div>
     <button type="button" id="practiceMiniOpen">開く</button>
   </aside>
   <nav class="bottom-nav" aria-label="メインメニュー">
@@ -360,6 +395,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=T1"></script>
+<script src="app.js?v=R1"></script>
 </body>
 </html>

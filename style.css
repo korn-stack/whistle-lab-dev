@@ -313,3 +313,25 @@ body {overflow-anchor:none}
 #practiceMiniTime {font-variant-numeric:tabular-nums;font-size:20px;line-height:25px;color:var(--accent);white-space:nowrap}
 #practiceMiniOpen {min-height:44px;padding:5px 14px}
 #appShell[data-practice-bar="yes"] {padding-bottom:calc(var(--nav-height) + env(safe-area-inset-bottom,0px) + 72px)}
+
+/* R-1: compact metronome tool; same five-tab navigation and shared mini bar. */
+.practice-tool-nav #practiceBack {font-size:12px;min-height:44px}
+.metro-display {display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--inset);text-align:center}
+.metro-tempo {display:grid;grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:4px;align-items:center}
+.metro-tempo button {min-width:0;padding:4px;min-height:44px}
+#metroBpm {font-size:28px;font-weight:700;text-align:center;color:var(--accent);padding:4px;font-variant-numeric:tabular-nums}
+.metro-beats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.metro-beats button {min-height:44px;white-space:nowrap;padding:4px;font-size:12px}
+.metro-beats button[data-accent="2"] {border-color:var(--accent);color:var(--accent)}
+.metro-beats button[data-accent="0"] {color:var(--muted);border-style:dashed}
+.metro-beats button[data-current="yes"] {background:var(--accent);color:var(--bg);opacity:1;border-color:var(--accent)}
+.metro-beats button[data-current="yes"][data-accent="0"] {background:#294256;color:var(--ink)}
+.metro-position {height:32px;min-height:32px;line-height:32px;text-align:center;font-variant-numeric:tabular-nums;color:var(--accent);background:var(--inset);border-radius:var(--radius)}
+#metroStatus {height:54px;min-height:54px;max-height:54px;overflow:auto;line-height:18px}
+#metroMiniState {font-size:11px;line-height:16px;white-space:nowrap}
+#metroMiniBeat {font-variant-numeric:tabular-nums;font-size:14px;line-height:25px;white-space:nowrap;color:var(--accent)}
+#practiceMiniTime {font-size:clamp(13px,4.5vw,20px)}
+@media(max-width:350px){.metro-tempo {grid-template-columns:36px 36px minmax(0,1fr) 36px 36px}#metroBpm{font-size:24px}#metroMiniBeat{font-size:12px}#practiceMiniState,#metroMiniState{font-size:10px}}
+
+#metroPosition::before,#metroMiniState::before {content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:#294256;border:1px solid var(--line);vertical-align:middle}
+#metroPosition[data-pulse="yes"]::before,#metroMiniState[data-pulse="yes"]::before {background:var(--accent);border-color:var(--accent)}

@@ -24,6 +24,7 @@ let tunerNeedle=null,tunerNeedleKey='',referencePlayback=null;
 let metroAudioJob=null;
 const metro={phase:'idle',token:0,config:null,origin:0,index:-1,accents:[2,1,1,1,1,1,1,1,1,1,1,1],taps:[]};
 let practiceTool='clock';
+const rhythm={phase:'idle',token:0,cfg:null,stats:rhythmNewStats(),wave:null,raf:0,origin:null,lastFrame:null,cancel:false};
 function targetFrequency(){
   const value=$('targetNote').value;
   if(value==='none'||value==='')return null;
@@ -843,6 +844,7 @@ async function start(){
 }
 async function stop(){
   if(metroAudioJob)return;
+  if(rhythm.phase==='running')void rhythmFinish('マイク測定が停止したため練習を終了しました。',false);
   active=false;cancelAnimationFrame(raf);
   setControlDisabled('stop',true);setControlDisabled('hold',true);setControlDisabled('capture',true);
   if(held)setHold(false);
@@ -872,7 +874,7 @@ function backupFilename(now=new Date()){
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
-window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(t=>t.stop());if(referencePlayback)finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');void metroStop();});
+window.addEventListener('pagehide',()=>{if(rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');stream?.getTracks().forEach(t=>t.stop());if(referencePlayback)finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');void metroStop();});
 
 // Sensitivity and ambient calibration are session settings, not research storage.
 $('sensitivity').addEventListener('input',()=>{
@@ -1050,9 +1052,12 @@ function renderPracticeMini(){
   if($('appShell').dataset.practiceBar!==(show?'yes':'no'))$('appShell').dataset.practiceBar=show?'yes':'no';
 }
 function selectPracticeTool(tool){
-  practiceTool=tool==='metro'?'metro':'clock';
+  if(practiceTool==='rhythm'&&tool!=='rhythm'&&rhythmBusy())void rhythmFinish('練習画面を離れたため終了しました。');
+  practiceTool=['metro','rhythm'].includes(tool)?tool:'clock';
   practiceHidden('practiceClockPanel',practiceTool!=='clock');practiceHidden('practiceMetroPanel',practiceTool!=='metro');
   practicePressed('practiceClockTool',practiceTool==='clock');practicePressed('practiceMetroTool',practiceTool==='metro');
+  practiceHidden('practiceRhythmPanel',practiceTool!=='rhythm');practicePressed('practiceRhythmTool',practiceTool==='rhythm');
+  if(practiceTool==='rhythm'){rhythmShowConfig();rhythmDraw();}
 }
 function metroRead(){
   const bpm=Number($('metroBpm').value),beats=Number($('metroBeats').value),unit=Number($('metroUnit').value),sub=Number($('metroSub').value),sound=$('metroSound').value;
@@ -1065,7 +1070,8 @@ function metroSyncControls(){
   const busy=metro.phase!=='idle',cfg=metroRead(),visual=$('metroSound').value==='visual';
   for(const id of ['metroBpm','metroSlider','metroMinus1','metroMinus5','metroPlus1','metroPlus5','metroTap','metroBeats','metroUnit','metroSub','metroSound','metroVolume'])practiceDisabled(id,busy);
   for(let i=1;i<=12;i++)practiceDisabled('metroBeat'+i,busy);
-  practiceDisabled('metroStart',busy||!cfg||(!visual&&metroAudioBlocked()));
+  practiceDisabled('metroStart',busy||!cfg||rhythmBusy()||(!visual&&metroAudioBlocked()));
+  rhythmSyncControls();
   practiceDisabled('metroStop',metro.phase==='idle'||metro.phase==='stopping');
   if(!busy){
     const message=!cfg?'BPMは20〜300の整数で入力してください。':!visual&&metroAudioBlocked()?'音声版はマイク・基準音を停止してから開始してください。':visual?'視覚のみ：マイク測定と同時使用できます。':'音声版：マイク・基準音とは同時使用できません。';
@@ -1156,7 +1162,7 @@ function metroVisualTick(token){
   metroRenderBeat(index);metroPulse((Date.now()-metro.origin)/1000);setTimeout(()=>metroVisualTick(token),25);
 }
 async function metroStart(){
-  const cfg=metroRead();if(metro.phase!=='idle'||!cfg)return;
+  const cfg=metroRead();if(metro.phase!=='idle'||!cfg||rhythmBusy())return;
   if(cfg.sound!=='visual'&&metroAudioBlocked())return;
   metro.config=cfg;metro.token++;metro.index=-2;
   if(cfg.sound==='visual'){
@@ -1202,11 +1208,233 @@ for(const id of ['metroBeats','metroUnit','metroSub','metroSound','metroVolume']
 for(let i=1;i<=12;i++)$('metroBeat'+i).addEventListener('click',()=>{if(metro.phase==='idle'){metro.accents[i-1]=(metro.accents[i-1]+2)%3;metroRenderConfig();}});
 $('metroStart').addEventListener('click',metroStart);
 $('metroStop').addEventListener('click',()=>metroStop());
-document.addEventListener?.('visibilitychange',()=>{if(document.hidden&&metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');});
+document.addEventListener?.('visibilitychange',()=>{if(document.hidden&&rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');if(document.hidden&&metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');});
 metroRenderConfig();
+
+// R-2: silent visual timing tool. A separate short waveform reader uses the
+// existing microphone/analyser without modifying the spectral detector or its 100 ms cadence.
+// The same clock drives the visual beats and onset comparison; no audio is produced.
+function rhythmConfig(){
+  const bpm=Number($('rhythmBpm').value),beats=Number($('rhythmBeats').value),unit=Number($('rhythmUnit').value),sub=Number($('rhythmSub').value),requested=Number($('rhythmTolerance').value);
+  if(!Number.isInteger(bpm)||bpm<20||bpm>300||!Number.isInteger(beats)||beats<1||beats>12||![2,4,8].includes(unit)||![1,2,3,4].includes(sub)||![25,50,75,100,150].includes(requested))return null;
+  const step=60000/bpm/sub;
+  return {bpm,beats,unit,sub,requested,step,tolerance:Math.min(requested,Math.floor(step/2)-1)};
+}
+function rhythmNewStats(){return {next:0,targets:0,hits:0,misses:0,early:0,late:0,extras:0,count:0,sum:0,max:0,matched:0,pending:new Map(),history:[],last:null};}
+function rhythmBusy(){return ['starting','running','stopping'].includes(rhythm.phase);}
+function rhythmBlocked(){return Boolean(active||ctx||stream||referencePlayback||metroAudioJob||metro.phase!=='idle'||$('start').disabled);}
+function rhythmSyncControls(){
+  const busy=rhythmBusy(),cfg=rhythmConfig();
+  for(const id of ['rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance'])practiceDisabled(id,busy);
+  practiceDisabled('rhythmStart',busy||!cfg||rhythmBlocked());
+  practiceDisabled('rhythmStop',!['running','starting'].includes(rhythm.phase));
+  practiceDisabled('rhythmReset',busy);
+  practiceDisabled('rhythmAttach',busy||!rhythm.cfg||rhythm.stats.targets===0);
+  if(rhythm.phase==='idle'){
+    setText('rhythmStatus',!cfg?'BPMは20〜300の整数で入力してください。':rhythmBlocked()?'マイク・メトロノーム・基準音を停止してから開始してください。':'1小節の予備カウント後に測定します。');
+  }
+}
+function rhythmShowConfig(){
+  const cfg=rhythmConfig(),strip=$('rhythmBeatStrip');
+  setText('rhythmEffectiveTolerance',cfg?'±'+cfg.tolerance+' ms':'—');
+  setText('rhythmConfigHint',cfg&&cfg.step<110?'高速設定：短い発音や細分化は分離できない場合があります。':'BPMは選択した拍単位。判定幅は隣接する細分化間隔の半分未満に制限します。');
+  if(cfg&&strip.children.length!==cfg.beats){
+    strip.replaceChildren();
+    for(let i=0;i<cfg.beats;i++){const el=document.createElement('span');el.className='rhythm-beat';el.dataset.current='no';el.textContent=String(i+1);strip.append(el);}
+  }
+  rhythmSyncControls();
+}
+function rhythmHistory(stats,item){stats.history.push(item);if(stats.history.length>48)stats.history.shift();}
+function rhythmFinalizeTo(stats,cfg,elapsed){
+  // Only complete nearest-slot windows are scored. An unfinished final window is not a miss.
+  const last=Math.floor(elapsed/cfg.step-.5+1e-9);
+  while(stats.next<=last){
+    const i=stats.next++,delta=stats.pending.get(i);stats.pending.delete(i);stats.targets++;
+    if(delta===undefined){stats.misses++;rhythmHistory(stats,{i,delta:null,kind:'miss'});continue;}
+    stats.matched++;stats.sum+=Math.abs(delta);stats.max=Math.max(stats.max,Math.abs(delta));
+    const kind=Math.abs(delta)<=cfg.tolerance?'hit':delta<0?'early':'late';
+    if(kind==='hit')stats.hits++;else stats[kind]++;
+    rhythmHistory(stats,{i,delta,kind});
+  }
+}
+function rhythmRegister(stats,cfg,elapsed){
+  if(elapsed< -cfg.step/2)return;
+  const i=Math.round(elapsed/cfg.step);
+  if(i<0)return;
+  stats.count++;
+  const delta=elapsed-i*cfg.step;
+  if(i<stats.next||stats.pending.has(i)){stats.extras++;stats.last={delta,kind:'extra'};return;}
+  stats.pending.set(i,delta);
+  stats.last={delta,kind:Math.abs(delta)<=cfg.tolerance?'hit':delta<0?'early':'late'};
+}
+function rhythmSummary(stats){
+  const denominator=stats.targets+stats.extras;
+  return {score:denominator?100*stats.hits/denominator:null,mean:stats.matched?stats.sum/stats.matched:null,max:stats.matched?stats.max:null};
+}
+// Examine the most recent 20 ms: AC RMS gate + periodicity near the
+// positive zero-crossing period. This rejects many clicks/breaths but is NOT
+// a guaranteed whistle classifier. No raw waveform is retained after stop.
+function rhythmSignal(data,rate,minHz,maxHz,gate,releaseGate){
+  const n=Math.min(data.length,Math.max(32,Math.round(rate*.020))),start=data.length-n;
+  let mean=0;for(let i=start;i<data.length;i++)mean+=data[i];mean/=n;
+  let sum=0,crossings=0,first=-1,last=-1;
+  for(let i=start;i<data.length;i++){
+    const v=data[i]-mean;sum+=v*v;
+    if(i>start&&data[i-1]-mean<=0&&v>0){crossings++;if(first<0)first=i;last=i;}
+  }
+  const db=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/n)));
+  if(db<releaseGate)return {db,tonal:false};
+  if(db<gate||crossings<3||last<=first)return {db,tonal:false};
+  const period=(last-first)/(crossings-1),hz=rate/period;
+  if(hz<minHz*.95||hz>Math.min(maxHz,rate/2)*1.05)return {db,tonal:false};
+  let best=-1;
+  for(let lag=Math.max(2,Math.round(period)-2);lag<=Math.min(n/3,Math.round(period)+2);lag++){
+    let cross=0,a=0,b=0;for(let i=start+lag;i<data.length;i++){const x=data[i]-mean,y=data[i-lag]-mean;cross+=x*y;a+=x*x;b+=y*y;}
+    if(a*b>0)best=Math.max(best,cross/Math.sqrt(a*b));
+  }
+  return {db,tonal:best>=.82};
+}
+function rhythmDetect(det,signal,t,gate){
+  // Confirm an onset over two successive frames; gate opens again after a
+  // short silence. Timestamp the first candidate, not the confirmation frame.
+  if(det.sounding){
+    if(signal.db<gate-6||!signal.tonal){
+      if(det.release===null)det.release=t;
+      if(t-det.release>=30){det.sounding=false;det.release=null;det.candidate=null;}
+    }else det.release=null;
+    return null;
+  }
+  if(!signal.tonal||signal.db<gate){det.candidate=null;return null;}
+  if(det.candidate===null){det.candidate=t;return null;}
+  if(t-det.candidate>70){det.candidate=t;return null;}
+  if(t-det.candidate<8)return null;
+  const estimated=det.candidate-10;det.candidate=null;det.sounding=true;det.release=null;
+  if(estimated-det.last<45)return null;
+  det.last=estimated;return estimated;
+}
+function rhythmRenderStats(){
+  const s=rhythm.stats,m=rhythmSummary(s),ms=v=>v===null?'—':Math.round(v)+' ms';
+  const c=rhythm.cfg;setText('rhythmResultConfig',c?c.bpm+' BPM ｜ '+c.beats+'/'+c.unit+' ｜ '+c.sub+'分割 ｜ ±'+c.tolerance+' ms':'まだ測定していません。');
+  setText('rhythmScore',m.score===null?'—':m.score.toFixed(1)+'%');
+  setText('rhythmCount',s.count);setText('rhythmTargets',s.targets);setText('rhythmHits',s.hits+' / '+s.misses);
+  setText('rhythmEarlyLate',s.early+' / '+s.late);setText('rhythmExtras',s.extras);
+  setText('rhythmMean',ms(m.mean));setText('rhythmMax',ms(m.max));
+  const v=s.last;
+  setText('rhythmVerdict',v?({hit:'許容範囲内',early:'早い',late:'遅い',extra:'余分な発音'})[v.kind]:'—');
+  $('rhythmVerdict').dataset.verdict=v?.kind||'none';
+  setText('rhythmDelta',v?signedFixed(v.delta,0)+' ms':'— ms');
+  if(!$('practiceRhythmPanel').hidden&&!$('view-training').hidden)rhythmDraw();
+}
+function rhythmDraw(){
+  const el=$('rhythmGraph'),w=el.clientWidth||340,h=160,scale=Math.min(2,window.devicePixelRatio||1);
+  if(el.width!==Math.round(w*scale))el.width=Math.round(w*scale);
+  if(el.height!==Math.round(h*scale))el.height=Math.round(h*scale);
+  const g=el.getContext('2d');if(!g)return;
+  g.setTransform(scale,0,0,scale,0,0);g.clearRect(0,0,w,h);
+  const cfg=rhythm.cfg||rhythmConfig(),bound=cfg?cfg.step/2:250,tol=cfg?cfg.tolerance:50,L=32,R=w-8,T=12,B=h-20,M=(T+B)/2,Y=v=>M-v/bound*(B-T)/2;
+  g.fillStyle='#8192a6';g.font='10px sans-serif';
+  g.fillText('+'+Math.round(bound),1,T+4);g.fillText('0',8,M+3);g.fillText('−'+Math.round(bound),1,B);
+  if(g.fillRect){g.fillStyle='rgba(75,172,126,.19)';g.fillRect(L,Y(tol),R-L,Y(-tol)-Y(tol));}
+  g.strokeStyle='#697f90';g.lineWidth=1;g.beginPath();g.moveTo(L,M);g.lineTo(R,M);g.stroke();
+  const hist=rhythm.stats.history;
+  for(let k=0;k<hist.length;k++){
+    const p=hist[k],x=L+(R-L)*(k+.5)/48,y=p.delta===null?M:Y(Math.max(-bound,Math.min(bound,p.delta)));
+    g.strokeStyle=p.kind==='hit'?'#9BE8AC':p.kind==='miss'?'#8192a6':'#F0CB93';g.lineWidth=2;g.beginPath();
+    if(p.delta===null){g.moveTo(x-3,y-3);g.lineTo(x+3,y+3);g.moveTo(x+3,y-3);g.lineTo(x-3,y+3);}
+    else{g.moveTo(x,M);g.lineTo(x,y);g.moveTo(x-2,y);g.lineTo(x+2,y);}
+    g.stroke();
+  }
+}
+function rhythmPosition(index,countIn,lit){
+  const cfg=rhythm.cfg;
+  const beat=cfg?Math.floor(((index%(cfg.beats*cfg.sub))+(cfg.beats*cfg.sub))%(cfg.beats*cfg.sub)/cfg.sub):0;
+  const part=cfg?((index%cfg.sub)+cfg.sub)%cfg.sub+1:0;
+  const running=rhythm.phase==='running'&&cfg;
+  setText('rhythmPosition',running?(countIn?'準備 ':'拍 ')+(beat+1)+'/'+cfg.beats+' · '+part+'/'+cfg.sub:rhythm.phase==='starting'?'マイク準備中':'停止中');
+  $('rhythmDisplay').dataset.pulse=lit?'yes':'no';
+  for(let i=0;i<$('rhythmBeatStrip').children.length;i++)$('rhythmBeatStrip').children[i].dataset.current=running&&i===beat?'yes':'no';
+}
+function rhythmTick(t,token){
+  if(token!==rhythm.token||rhythm.phase!=='running')return;
+  if(!active||!an||held||noiseTrial||document.hidden||ctx?.state!=='running'){
+    void rhythmFinish('測定状態が変わったため練習を終了しました。');return;
+  }
+  if(rhythm.lastFrame!==null&&t-rhythm.lastFrame>250){void rhythmFinish('画面が一時停止したため練習を終了しました。');return;}
+  rhythm.lastFrame=t;
+  const cfg=rhythm.cfg;
+  if(rhythm.origin===null)rhythm.origin=t+cfg.step*cfg.beats*cfg.sub;
+  const elapsed=t-rhythm.origin;
+  if(elapsed>=900000){void rhythmFinish('15分の練習を終了しました。');return;}
+  rhythmPosition(Math.floor(elapsed/cfg.step),elapsed<0,((elapsed%cfg.step)+cfg.step)%cfg.step<Math.min(90,cfg.step/2));
+  try{
+    an.getFloatTimeDomainData(rhythm.wave);
+    const bounds=$('range').value.split(',').map(Number);
+    const gate=Math.max(-58-clampSensitivity(sensitivity)*.12,(ambientProfile?.rms??-160)+10);
+    const detected=rhythmDetect(rhythm.det,rhythmSignal(rhythm.wave,ctx.sampleRate,bounds[0],bounds[1],gate,gate-6),t,gate);
+    if(detected!==null)rhythmRegister(rhythm.stats,cfg,detected-rhythm.origin);
+    // Wait 80 ms beyond the window so an onset awaiting confirmation can be included.
+    rhythmFinalizeTo(rhythm.stats,cfg,elapsed-80);
+    if(elapsed>=0&&!rhythm.scoring){rhythm.scoring=true;setText('rhythmStatus','測定中：各発音の間に短い無音を入れてください。');}
+    if(t-rhythm.lastRender>=100){rhythm.lastRender=t;rhythmRenderStats();}
+    rhythm.raf=requestAnimationFrame(next=>rhythmTick(next,token));
+  }catch(e){void rhythmFinish('リズム測定を終了しました：'+e.message);}
+}
+async function rhythmStart(){
+  const cfg=rhythmConfig();if(rhythmBusy()||!cfg||rhythmBlocked())return;
+  rhythm.phase='starting';rhythm.cancel=false;rhythm.cfg=cfg;rhythm.stats=rhythmNewStats();rhythm.origin=null;
+  rhythm.lastFrame=null;rhythm.lastRender=-Infinity;rhythm.scoring=false;rhythm.det={sounding:false,candidate:null,release:null,last:-Infinity};
+  const token=++rhythm.token;rhythmShowConfig();rhythmRenderStats();rhythmPosition(0,false,false);
+  setText('rhythmStatus','マイクを準備しています。');
+  await start();
+  if(!active||!an||!ctx||rhythm.cancel||document.hidden||practiceTool!=='rhythm'||$('view-training').hidden){
+    rhythm.phase='stopping';if(active)await stop();rhythm.phase='stopped';
+    setText('rhythmStatus','練習を開始できませんでした。マイクの許可・状態を確認してください。');rhythmPosition(0,false,false);rhythmSyncControls();metroSyncControls();return;
+  }
+  rhythm.wave=new Float32Array(an.fftSize);rhythm.phase='running';rhythmSyncControls();metroSyncControls();
+  setText('rhythmStatus','予備カウント中：1小節後に発音を始めてください。');
+  rhythm.raf=requestAnimationFrame(t=>rhythmTick(t,token));
+}
+async function rhythmFinish(message='練習を停止しました。',closeMic=true){
+  if(rhythm.phase==='starting'){rhythm.cancel=true;setText('rhythmStatus','マイク準備完了後に停止します。');return;}
+  if(rhythm.phase!=='running')return;
+  rhythm.phase='stopping';rhythm.token++;cancelAnimationFrame(rhythm.raf);rhythm.wave=null;
+  if(rhythm.origin!==null&&rhythm.lastFrame!==null){
+    // Complete windows observed before stop; exclude incomplete final slots.
+    rhythmFinalizeTo(rhythm.stats,rhythm.cfg,rhythm.lastFrame-rhythm.origin-80);
+  }
+  rhythm.stats.pending.clear();
+  rhythmPosition(0,false,false);rhythmRenderStats();rhythmSyncControls();
+  if(closeMic&&active)await stop();
+  rhythm.phase='stopped';setText('rhythmStatus',message);rhythmSyncControls();metroSyncControls();
+}
+function rhythmReset(){
+  if(rhythmBusy())return;
+  rhythm.phase='idle';rhythm.cfg=null;rhythm.stats=rhythmNewStats();rhythmPosition(0,false,false);rhythmShowConfig();rhythmRenderStats();
+}
+function rhythmMemo(){
+  if(rhythmBusy()||!rhythm.cfg||!rhythm.stats.targets)return;
+  const c=rhythm.cfg,s=rhythm.stats,m=rhythmSummary(s),fmt=v=>v===null?'—':Math.round(v)+' ms';
+  const lines=['【リズム練習・未校正】',c.bpm+' BPM / '+c.beats+'/'+c.unit+' / '+c.sub+'分割 / 許容±'+c.tolerance+' ms',
+    '成功率：'+(m.score===null?'—':m.score.toFixed(1)+'%')+'（'+s.hits+'/'+(s.targets+s.extras)+'）',
+    '発音検出：'+s.count+' / 目標：'+s.targets+' / 未発音：'+s.misses+' / 余分：'+s.extras,
+    '許容外：早い '+s.early+' / 遅い '+s.late,'平均絶対誤差：'+fmt(m.mean)+' / 最大：'+fmt(m.max),
+    '画面・入力遅延未校正。未完了の拍は採点外。'];
+  const memo=$('memo'),block=lines.join('\n');
+  if(!memo.value.includes(block))memo.value+=(memo.value.trim()?'\n\n':'')+block;
+  openView('experiment');
+}
+$('practiceRhythmTool').addEventListener('click',()=>selectPracticeTool('rhythm'));
+for(const id of ['rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance'])$(id).addEventListener(id==='rhythmBpm'?'input':'change',rhythmShowConfig);
+$('rhythmStart').addEventListener('click',rhythmStart);
+$('rhythmStop').addEventListener('click',()=>rhythmFinish());
+$('rhythmReset').addEventListener('click',rhythmReset);
+$('rhythmAttach').addEventListener('click',rhythmMemo);
+rhythmShowConfig();
+rhythmRenderStats();
 
 function openView(name){
   if(!Object.prototype.hasOwnProperty.call(viewLabels,name))return;
+  if(practiceTool==='rhythm'&&rhythmBusy())void rhythmFinish('練習画面を離れたため終了しました。');
   viewName=name;
   $('view-training').hidden=true;
   for(const key of Object.keys(viewLabels))$('view-'+key).hidden=key!==name;

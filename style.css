@@ -335,3 +335,28 @@ body {overflow-anchor:none}
 
 #metroPosition::before,#metroMiniState::before {content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:#294256;border:1px solid var(--line);vertical-align:middle}
 #metroPosition[data-pulse="yes"]::before,#metroMiniState[data-pulse="yes"]::before {background:var(--accent);border-color:var(--accent)}
+
+/* R-2: three practice views, fixed-size beat, verdict and statistics. */
+.practice-three {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.practice-three button {min-width:0;min-height:44px;padding:6px 2px;font-size:11px;white-space:nowrap}
+.rhythm-panel .grid>div {min-width:0}
+.rhythm-panel label {margin-top:0}
+#rhythmConfigHint {min-height:3.4em;font-size:12px}
+#rhythmEffectiveTolerance {display:block;padding:12px 0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rhythm-display {display:grid;gap:8px;padding:12px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);text-align:center}
+#rhythmPosition {height:28px;line-height:28px;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rhythm-beats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-height:32px}
+.rhythm-beat {display:grid;place-items:center;height:32px;border:1px solid var(--line);border-radius:var(--radius);font-variant-numeric:tabular-nums}
+.rhythm-beat[data-current="yes"] {color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:700}
+.rhythm-display[data-pulse="yes"] #rhythmPosition {color:var(--accent)}
+#rhythmVerdict {height:26px;line-height:26px;font-weight:700}
+#rhythmVerdict[data-verdict="hit"] {color:#9BE8AC}
+#rhythmVerdict[data-verdict="early"],#rhythmVerdict[data-verdict="late"] {color:#F0CB93}
+#rhythmDelta {height:36px;font-size:26px;line-height:36px;font-variant-numeric:tabular-nums}
+.rhythm-actions button {min-height:44px;padding:6px;font-size:13px}
+#rhythmStatus {height:54px;min-height:54px;max-height:54px;overflow:auto;line-height:18px}
+.rhythm-stats .stat b {display:block;min-height:1.6em;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:18px}
+.rhythm-stats .stat small {min-height:2.6em}
+.rhythm-graph {display:block;width:100%;height:160px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius)}
+
+.rhythm-result-config {height:36px;line-height:18px;font-size:12px;overflow:auto;font-variant-numeric:tabular-nums}

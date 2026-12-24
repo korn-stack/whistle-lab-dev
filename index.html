@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=R1">
+<link rel="stylesheet" href="style.css?v=R2">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,11 +16,11 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 R-1">DEV · R-1</span>
+    <span class="dev-tag" aria-label="検証専用 R-2">DEV · R-2</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
-      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・タイマー・メトロノーム</button>
+      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・時間管理・メトロノーム・リズム</button>
       <div class="panel pitch-panel" id="pitchPanel" data-match="none">
         <div class="spread">
           <h2>検出ピークの音名候補</h2>
@@ -321,7 +321,7 @@
     <section id="view-training" class="view" aria-label="練習ツール" hidden>
       <div class="panel practice-tool-nav">
         <div class="spread"><h2>練習ツール</h2><button type="button" id="practiceBack">測定へ戻る</button></div>
-        <div class="grid practice-modes"><button type="button" id="practiceClockTool" aria-pressed="true">タイマー・時計</button><button type="button" id="practiceMetroTool" aria-pressed="false">メトロノーム</button></div>
+        <div class="grid practice-modes practice-three" role="group" aria-label="練習ツールの種類"><button type="button" id="practiceClockTool" aria-pressed="true">時間管理</button><button type="button" id="practiceMetroTool" aria-pressed="false">メトロノーム</button><button type="button" id="practiceRhythmTool" aria-pressed="false">リズム練習</button></div>
       </div>
       <div class="panel practice-panel" id="practiceClockPanel">
         <div class="grid practice-modes" role="group" aria-label="計時方式"><button type="button" id="practiceTimerMode" aria-pressed="true">タイマー</button><button type="button" id="practiceStopwatchMode" aria-pressed="false">ストップウォッチ</button></div>
@@ -380,6 +380,42 @@
         <p class="status" id="metroStatus" role="status">視覚のみはマイク測定と併用できます。</p>
         <p class="muted">拍を押すと強・弱・無音を設定できます。音声クリックとマイク・基準音は同時使用できません。設定は停止中に変更してください。音量は小さめから確認してください。アプリをバックグラウンドにすると音声版を停止します。</p>
       </div>
+      <div class="panel rhythm-panel" id="practiceRhythmPanel" hidden>
+        <h2>リズム練習</h2>
+        <p class="muted">光る拍に合わせ、口笛を短く区切って吹きます。音は鳴りません。</p>
+        <div class="grid">
+          <div><label for="rhythmBpm">テンポ（BPM）</label><input id="rhythmBpm" type="number" inputmode="numeric" min="20" max="300" step="1" value="90"></div>
+          <div><label for="rhythmTolerance">許容誤差</label><select id="rhythmTolerance"><option value="25">±25 ms</option><option value="50" selected>±50 ms</option><option value="75">±75 ms</option><option value="100">±100 ms</option><option value="150">±150 ms</option></select></div>
+          <div><label for="rhythmBeats">拍数</label><select id="rhythmBeats"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></div>
+          <div><label for="rhythmUnit">拍の単位</label><select id="rhythmUnit"><option value="2">2分音符</option><option value="4" selected>4分音符</option><option value="8">8分音符</option></select></div>
+          <div><label for="rhythmSub">細分化</label><select id="rhythmSub"><option value="1" selected>1分割</option><option value="2">2分割</option><option value="3">3連符</option><option value="4">4分割</option></select></div>
+          <div><label>有効な許容誤差</label><b id="rhythmEffectiveTolerance">±50 ms</b></div>
+        </div>
+        <p class="muted" id="rhythmConfigHint">BPMは選択した拍単位。判定幅は隣接する細分化間隔の半分未満に制限します。</p>
+        <div class="rhythm-display" id="rhythmDisplay" data-pulse="no">
+          <div id="rhythmPosition">停止中</div>
+          <div class="rhythm-beats" id="rhythmBeatStrip" aria-label="拍の進行"></div>
+          <div id="rhythmVerdict" data-verdict="none">—</div>
+          <b id="rhythmDelta">— ms</b>
+        </div>
+        <div class="grid rhythm-actions"><button type="button" id="rhythmStart" class="main">練習開始</button><button type="button" id="rhythmStop" disabled>停止</button><button type="button" id="rhythmReset">リセット</button><button type="button" id="rhythmAttach" disabled>結果を実験に添付</button></div>
+        <p class="status" id="rhythmStatus" role="status">1小節の予備カウント後に測定します。</p>
+        <p class="muted rhythm-result-config" id="rhythmResultConfig">まだ測定していません。</p>
+        <div class="grid rhythm-stats">
+          <div class="stat"><small>リズム精度（成功率）</small><b id="rhythmScore">—</b></div>
+          <div class="stat"><small>発音検出数</small><b id="rhythmCount">0</b></div>
+          <div class="stat"><small>判定済み目標数</small><b id="rhythmTargets">0</b></div>
+          <div class="stat"><small>許容内 / 未発音</small><b id="rhythmHits">0 / 0</b></div>
+          <div class="stat"><small>早い / 遅い（許容外）</small><b id="rhythmEarlyLate">0 / 0</b></div>
+          <div class="stat"><small>余分な発音</small><b id="rhythmExtras">0</b></div>
+          <div class="stat"><small>平均絶対誤差</small><b id="rhythmMean">—</b></div>
+          <div class="stat"><small>最大絶対誤差</small><b id="rhythmMax">—</b></div>
+        </div>
+        <h2>タイミング履歴（直近48判定）</h2>
+        <canvas id="rhythmGraph" class="rhythm-graph" width="340" height="160" aria-label="発音タイミングの履歴"></canvas>
+        <p class="muted">上：遅い ／ 下：早い ／ 中央：基準 ／ ×：未発音。成功率＝許容内 ÷（判定済み目標数＋余分な発音）。誤差集計は対応した発音のみ。終了直前の未完了の判定は採点外。</p>
+        <p class="muted">内蔵マイク・画面更新の遅延は未校正です。1 ms単位の表示は精度保証ではありません。高テンポや連続した音は分離できない場合があります。</p>
+      </div>
     </section>
   </main>
   <aside id="practiceMini" class="practice-mini" aria-label="練習ツールの計時状況" hidden>
@@ -395,6 +431,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=R1"></script>
+<script src="app.js?v=R2"></script>
 </body>
 </html>

@@ -360,3 +360,17 @@ body {overflow-anchor:none}
 .rhythm-graph {display:block;width:100%;height:160px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius)}
 
 .rhythm-result-config {height:36px;line-height:18px;font-size:12px;overflow:auto;font-variant-numeric:tabular-nums}
+
+/* R-2-001: level/gate and onset lamp; fixed dimensions avoid layout movement. */
+.rhythm-input-panel {display:grid;gap:6px;padding:10px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius)}
+.rhythm-input-panel .spread {min-width:0;gap:4px}
+.rhythm-input-panel b {font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rhythm-input-help {font-size:12px;line-height:18px}
+.rhythm-input-track {position:relative;height:14px;background:var(--bg);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+#rhythmInputBar {height:100%;width:0;background:var(--accent)}
+#rhythmGateMark {position:absolute;top:0;bottom:0;left:0;width:2px;background:#F0CB93}
+#rhythmDetectLight {height:32px;line-height:30px;border:1px solid var(--line);border-radius:var(--radius);text-align:center;color:var(--muted);font-size:14px;font-weight:700}
+#rhythmDetectLight[data-signal="onset"] {background:#21633F;border-color:#9BE8AC;color:#F0FFF3}
+#rhythmDetectLight[data-signal="sounding"] {border-color:#70AE91;color:#9BE8AC}
+#rhythmDetectLight[data-signal="candidate"] {color:#E6D4A1}
+#rhythmDetectLight[data-signal="noise"] {color:#F0CB93}

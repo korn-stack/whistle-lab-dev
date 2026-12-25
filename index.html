@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=R2">
+<link rel="stylesheet" href="style.css?v=R2-001">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 R-2">DEV · R-2</span>
+    <span class="dev-tag" aria-label="検証専用 R-2-001">DEV · R-2-001</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -392,6 +392,15 @@
           <div><label>有効な許容誤差</label><b id="rhythmEffectiveTolerance">±50 ms</b></div>
         </div>
         <p class="muted" id="rhythmConfigHint">BPMは選択した拍単位。判定幅は隣接する細分化間隔の半分未満に制限します。</p>
+        <div class="rhythm-input-panel">
+          <div class="spread"><label for="rhythmSensitivity">リズム検出感度</label><b id="rhythmSensitivityValue">65%</b></div>
+          <input type="range" id="rhythmSensitivity" min="0" max="100" step="5" value="65" aria-label="リズム検出感度">
+          <p class="muted rhythm-input-help">検出が少ない場合は感度を上げ、雑音を拾う場合は下げます。変更は停止中に行えます。</p>
+          <div class="spread"><small>入力レベル</small><b id="rhythmInputLevel">— dBFS</b></div>
+          <div class="rhythm-input-track"><div id="rhythmInputBar"></div><div id="rhythmGateMark"></div></div>
+          <div class="spread"><small>検出しきい値（目安）</small><b id="rhythmGateLevel">—</b></div>
+          <div id="rhythmDetectLight" data-signal="idle">停止中</div>
+        </div>
         <div class="rhythm-display" id="rhythmDisplay" data-pulse="no">
           <div id="rhythmPosition">停止中</div>
           <div class="rhythm-beats" id="rhythmBeatStrip" aria-label="拍の進行"></div>
@@ -431,6 +440,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=R2"></script>
+<script src="app.js?v=R2-001"></script>
 </body>
 </html>

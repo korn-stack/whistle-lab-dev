@@ -96,10 +96,13 @@ function referenceDurationSeconds(){
   }
   return ['1','3','5','10','30'].includes(value)?Number(value):undefined;
 }
-function referenceVolumeLevel(){
-  const value=Number($('referenceVolume').value);
-  return Number.isFinite(value)?Math.max(0,Math.min(100,value))*.0005:.05;
+// S2-V: same output curve verified in A0 v1.3; no automatic gain compensation.
+function outputLevelFromPercent(value){
+  const p=Number.isFinite(value)?Math.max(0,Math.min(100,value)):0;
+  return p<=1?p*.01:.01+(p-1)*.79/99;
 }
+function referenceVolumeLevel(){return outputLevelFromPercent(Number($('referenceVolume').value));}
+function metroVolumeLevel(percent){return .65*outputLevelFromPercent(percent);}
 function syncReferenceControls(){
   const job=referencePlayback,custom=$('targetNote').value==='custom',locked=held||Boolean(job);
   $('targetCustomField').hidden=!custom;
@@ -111,7 +114,7 @@ function syncReferenceControls(){
   $('referenceDuration').disabled=locked;
   $('referenceCustomSeconds').disabled=locked||!customDuration;
   $('referenceVolume').disabled=locked;
-  const volume=Math.round(referenceVolumeLevel()*2000);
+  const volume=Number($('referenceVolume').value);
   setText('referenceVolumeValue',volume+'%'+(volume===0?'（無音）':''));
   $('referencePlay').disabled=!canStartOutput()||!targetFrequency()||referenceDurationSeconds()===undefined;
   $('referenceAlternate').disabled=!canStartOutput(true)||!targetFrequency()||referenceDurationSeconds()===undefined;
@@ -139,16 +142,34 @@ function audioOutputBusy(){return !!(referencePlayback||metroAudioJob);}
 function outputContaminated(){return audioOutputBusy()||performance.now()<outputTailUntil;}
 // R-05-01 S2: selected/requested/actual AEC are deliberately separate; profile follows selection, never reported actual.
 let aecSelected=false;
-const audioVolumeKey='whistle-lab-dev-audio-volumes-v1';
-const volumeDefaults={offRef:100,offMetro:60,onRef:25,onMetro:30};
+const audioVolumeLegacyKey='whistle-lab-dev-audio-volumes-v1';
+const audioVolumeKey='whistle-lab-dev-audio-volumes-v2';
+const volumeDefaults={offRef:1,offMetro:1,onRef:1,onMetro:1};
 let volumeProfiles={...volumeDefaults},volumeStorageStatus='音量設定はこのブラウザに自動保存します。';
 function validVolume(v){return typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=100;}
+// Convert each legacy slider to the highest whole-percent setting that does not exceed its old peak gain.
+function migrateLegacyVolume(value,kind){
+  const oldGain=.05*value/100;
+  const newGain=kind.endsWith('Ref')?outputLevelFromPercent:metroVolumeLevel;
+  for(let p=100;p>=0;p--)if(newGain(p)<=oldGain)return p;
+  return 0;
+}
 function loadVolumeProfiles(){
-  try{const raw=localStorage.getItem(audioVolumeKey);if(raw===null)return;
-    const saved=JSON.parse(raw);if(!saved||saved.version!==1||!saved.volumes||typeof saved.volumes!=='object')throw Error('形式不一致');
-    let partial=false;for(const k of Object.keys(volumeDefaults)){if(validVolume(saved.volumes[k]))volumeProfiles[k]=saved.volumes[k];else partial=true;}
-    if(partial)volumeStorageStatus='一部の音量設定を読み込めないため、その項目だけ初期値を使用しています。';
-  }catch{volumeStorageStatus='音量設定を読み込めません。初期値を使用しています。';}
+  try{
+    const raw=localStorage.getItem(audioVolumeKey);
+    if(raw!==null){
+      const saved=JSON.parse(raw);if(!saved||saved.version!==2||!saved.volumes||typeof saved.volumes!=='object')throw Error('形式不一致');
+      let partial=false;for(const k of Object.keys(volumeDefaults)){if(validVolume(saved.volumes[k]))volumeProfiles[k]=saved.volumes[k];else partial=true;}
+      if(partial)volumeStorageStatus='一部の音量設定を読み込めないため、その項目だけ低い初期値を使用しています。';
+      return;
+    }
+    const oldRaw=localStorage.getItem(audioVolumeLegacyKey);if(oldRaw===null)return;
+    const saved=JSON.parse(oldRaw);if(!saved||saved.version!==1||!saved.volumes||typeof saved.volumes!=='object')throw Error('旧形式不一致');
+    let partial=false;for(const k of Object.keys(volumeDefaults)){if(validVolume(saved.volumes[k]))volumeProfiles[k]=migrateLegacyVolume(saved.volumes[k],k);else partial=true;}
+    volumeStorageStatus=(partial?'一部の旧設定は低い初期値を使用。':'旧音量を安全側に換算しました。')+' 新しい音量は小さめから調整してください。';
+    try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:2,volumes:volumeProfiles}));}
+    catch{volumeStorageStatus='旧音量を安全側に換算しましたが、保存できません。次回も旧設定から換算します。';}
+  }catch{volumeStorageStatus='音量設定を読み込めません。低い初期値を使用しています。';}
 }
 function profileKey(kind){return (aecSelected?'on':'off')+kind;}
 function applyVolumeProfiles(){
@@ -159,7 +180,7 @@ function saveVolume(kind,id){
   const el=$(id),k=profileKey(kind),v=Number(el.value);
   if(el.disabled||!validVolume(v)){el.value=String(volumeProfiles[k]);return;}
   volumeProfiles[k]=v;
-  try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:1,volumes:volumeProfiles}));volumeStorageStatus='音量設定を保存しました。';}
+  try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:2,volumes:volumeProfiles}));volumeStorageStatus='音量設定を保存しました。';}
   catch{volumeStorageStatus='音量設定を保存できません。今回の調整はページ内でのみ有効です。';}
   setText('volumeStorageStatus',volumeStorageStatus);
 }
@@ -1187,7 +1208,7 @@ function selectPracticeTool(tool){
 function metroRead(){
   const bpm=Number($('metroBpm').value),beats=Number($('metroBeats').value),unit=Number($('metroUnit').value),sub=Number($('metroSub').value),sound=$('metroSound').value;
   if(!Number.isInteger(bpm)||bpm<20||bpm>300||!Number.isInteger(beats)||beats<1||beats>12||![2,4,8].includes(unit)||![1,2,3,4].includes(sub)||!['click','wood','beep','visual'].includes(sound))return null;
-  const v=Number($('metroVolume').value),volume=Number.isFinite(v)?Math.max(0,Math.min(100,v)):.6*100;
+  const v=Number($('metroVolume').value),volume=Number.isFinite(v)?Math.max(0,Math.min(100,v)):0;
   return {bpm,beats,unit,sub,sound,volume,step:60/bpm/sub,accents:metro.accents.slice(0,beats)};
 }
 function metroAudioBlocked(){return !canStartOutput();}
@@ -1256,7 +1277,7 @@ function metroClick(job,index,time){
   const cfg=job.config,beat=Math.floor(index/cfg.sub)%cfg.beats,part=index%cfg.sub,accent=cfg.accents[beat];
   if(!accent||cfg.volume===0)return;
   const strong=part===0&&accent===2;
-  const gainLevel=.05*cfg.volume/100*(strong?1:part===0?.65:.4);
+  const gainLevel=metroVolumeLevel(cfg.volume)*(strong?1:part===0?.65:.4);
   const audio=job.audio,osc=audio.createOscillator(),gain=audio.createGain(),duration=cfg.sound==='wood'?.027:cfg.sound==='beep'?.038:.025;
   const node={osc,gain};job.nodes.add(node);
   osc.type=cfg.sound==='wood'?'triangle':'sine';

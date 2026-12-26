@@ -113,15 +113,16 @@ function syncReferenceControls(){
   $('referenceVolume').disabled=locked;
   const volume=Math.round(referenceVolumeLevel()*2000);
   setText('referenceVolumeValue',volume+'%'+(volume===0?'（無音）':''));
-  $('referencePlay').disabled=Boolean(job)||Boolean(metroAudioJob)||active||$('start').disabled||!targetFrequency()||referenceDurationSeconds()===undefined;
-  $('referenceAlternate').disabled=$('referencePlay').disabled;
+  $('referencePlay').disabled=!canStartOutput()||!targetFrequency()||referenceDurationSeconds()===undefined;
+  $('referenceAlternate').disabled=!canStartOutput(true)||!targetFrequency()||referenceDurationSeconds()===undefined;
+  syncAudioUi();
   $('referenceStop').disabled=!job||job.finishing;
   metroSyncControls();
 }
 function describeReferenceAvailability(){
   if(referencePlayback)return;
   const duration=referenceDurationSeconds();
-  setText('referenceStatus',metroAudioJob?'基準音はメトロノーム停止後に再生できます。':$('start').disabled||active?'基準音はマイク停止後に再生できます。':!targetFrequency()?($('targetNote').value==='custom'?'200〜12,000 Hzの数値を入力してください。':'目標音を選んでください。'):duration===undefined?'1〜60秒の整数を入力してください。':duration===null?'停止ボタンまで連続再生できます。':'基準音を'+duration+'秒再生できます。');
+  setText('referenceStatus',metroAudioJob?'基準音はメトロノーム停止後に再生できます。':!canStartOutput()?'基準音を開始できません。測定・音声設定を確認してください。':!targetFrequency()?($('targetNote').value==='custom'?'200〜12,000 Hzの数値を入力してください。':'目標音を選んでください。'):duration===undefined?'1〜60秒の整数を入力してください。':duration===null?'停止ボタンまで連続再生できます。':'基準音を'+duration+'秒再生できます。');
 }
 function refreshTargetSettings(reset=false){
   updateTunerDisplay(reset);syncReferenceControls();describeReferenceAvailability();
@@ -131,6 +132,70 @@ function setAudioSessionType(type){
   try{
     if(navigator.audioSession&&navigator.audioSession.type!==type)navigator.audioSession.type=type;
   }catch{} // Unsupported or restricted browsers retain their automatic routing.
+}
+// R-05-01 STEP 1: exclusive ownership of one Web Audio context; mic aliases remain local to measurement.
+let duplexEnabled=false,micJob=null,sharedAudio=null,audioClosing=false,audioFault=false,audioGeneration=0,outputTailUntil=0;
+function audioOutputBusy(){return !!(referencePlayback||metroAudioJob);}
+function outputContaminated(){return audioOutputBusy()||performance.now()<outputTailUntil;}
+function audioUnavailable(){return audioClosing||audioFault;}
+function canStartMic(internalRhythm=false){
+  return !micJob&&!audioUnavailable()&&!document.hidden&&(!rhythmBusy()||internalRhythm)&&
+    (!audioOutputBusy()||(duplexEnabled&&!referencePlayback?.alternate));
+}
+function canStartOutput(alternate=false){
+  return !audioOutputBusy()&&!audioUnavailable()&&!document.hidden&&!rhythmBusy()&&!noiseTrial&&!held&&
+    (!micJob||(duplexEnabled&&!alternate&&!micJob.stopping));
+}
+function syncAudioUi(){
+  const locked=!!(micJob||referencePlayback||metroAudioJob||sharedAudio||audioClosing||audioFault||rhythmBusy());
+  $('duplexMode').checked=duplexEnabled;$('duplexMode').disabled=locked;
+  setControlDisabled('start',!canStartMic());setControlDisabled('stop',!micJob||micJob.stopping);
+  setText('state',micJob?(micJob.stopping?'終了処理中':active?(held?'ホールド中':'測定中'):'起動中'):'停止中');
+  const warning=!!micJob&&outputContaminated()||duplexEnabled&&audioOutputBusy();
+  const message=audioFault?'音声終了エラー：ページを開き直してください。':warning?'再生音混入の可能性：研究集計・測定値添付・雑音測定を一時停止。':duplexEnabled?'同時使用 ON（練習用・AECは次段階）':'同時使用 OFF（従来の測定）';
+  for(const id of ['duplexHint','duplexMeasureHint','duplexAnalysisHint'])setText(id,message);
+  $('noiseStart').disabled=!active||held||outputContaminated();
+  if(warning){setControlDisabled('capture',true);setControlDisabled('hold',true);}
+}
+function setDuplexMode(){
+  if($('duplexMode').disabled){$('duplexMode').checked=duplexEnabled;return;}
+  duplexEnabled=$('duplexMode').checked;syncReferenceControls();describeReferenceAvailability();
+}
+function audioTimeout(p,ms=5000){
+  let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声起動がタイムアウトしました。')),ms);})]).finally(()=>clearTimeout(timer));
+}
+function acquireAudio(job,kind){
+  if(audioUnavailable())throw Error('音声終了処理中または異常状態です。');
+  if(!sharedAudio){
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)throw Error('Web Audio非対応です。');
+    setAudioSessionType(duplexEnabled?'play-and-record':kind==='mic'?'auto':'playback');
+    let c;try{c=new AC();}catch(e){setAudioSessionType('auto');throw e;}
+    const group=sharedAudio={c,owners:new Set(),generation:++audioGeneration,ready:null};
+    c.addEventListener?.('statechange',()=>{
+      if(sharedAudio!==group||audioClosing)return;
+      if(['interrupted','closed','suspended'].includes(c.state)&&(active||referencePlayback?.started||metro.phase==='running'))void stopAllAudio('音声処理が中断されました。');
+    });
+    group.ready=c.state==='running'?Promise.resolve():audioTimeout(c.resume());
+  }
+  const group=sharedAudio;group.owners.add(job);job.audioGroup=group;
+  return group;
+}
+async function releaseAudio(job){
+  const group=job?.audioGroup;if(!group)return;job.audioGroup=null;
+  group.owners.delete(job);if(group!==sharedAudio||group.owners.size||audioClosing)return;
+  audioClosing=true;
+  try{if(group.c.state!=='closed')await audioTimeout(group.c.close());if(sharedAudio===group)sharedAudio=null;setAudioSessionType('auto');}
+  catch{audioFault=true;}
+  finally{audioClosing=false;syncReferenceControls();describeReferenceAvailability();}
+}
+function markOutputEnd(){outputTailUntil=performance.now()+250;if(active&&!held){clearDetection();breakRun();renderSessionStats();}}
+async function stopAllAudio(reason='画面を離れたため停止しました。'){
+  if(rhythmBusy())void rhythmFinish(reason,false);
+  const tasks=[stop()];
+  if(referencePlayback)tasks.push(finishReferenceTone(referencePlayback,reason));
+  if(metro.phase!=='idle')tasks.push(metroStop(reason));
+  await Promise.allSettled(tasks);
 }
 function referenceWave(hz,duration=1,level=.05,loop=false){
   // Finite PCM preserves exact frequency and envelope. The continuous buffer
@@ -161,20 +226,19 @@ async function finishReferenceTone(job,message){
       job.media.pause();job.media.removeAttribute('src');job.media.load();
     }
     if(job.url){URL.revokeObjectURL(job.url);job.url=null;}
-    await job.audio?.close();
+    if(job.alternate)setAudioSessionType('auto');else await releaseAudio(job);
   }catch{
     // If cleanup fails, stay locked rather than start measuring playback.
     setText('referenceStatus','音声出力を終了できません。ページを開き直してください。');return;
   }
   if(referencePlayback!==job)return;
-  setAudioSessionType('auto');
-  referencePlayback=null;setControlDisabled('start',false);setText('state','停止中');
+  referencePlayback=null;markOutputEnd();
   syncReferenceControls();setText('referenceRemaining','—');setText('referenceStatus',message);
 }
 function referenceStarted(job,hz,alternate){
   if(referencePlayback!==job||job.finishing)return;
   job.started=true;
-  setText('state','基準音再生');
+  syncAudioUi();
   setText('referenceStatus',hz.toFixed(2)+' Hzを再生中'+(alternate?'（別方式）':'')+(job.level===0?'（無音設定）':'。'));
   if(job.duration===null){setText('referenceRemaining','連続再生中');return;}
   // Read the real playback clock; no decrement based on timer tick counts.
@@ -191,15 +255,15 @@ function referenceStarted(job,hz,alternate){
 }
 async function playReferenceTone(alternate=false){
   const hz=targetFrequency(),duration=referenceDurationSeconds(),level=referenceVolumeLevel();
-  if(!hz||duration===undefined||active||stream||ctx||referencePlayback||metroAudioJob||$('start').disabled)return;
-  const job={audio:null,osc:null,gain:null,media:null,url:null,finishing:false,started:false,duration,level,startTime:0};
-  referencePlayback=job;setControlDisabled('start',true);setText('state','基準音準備');
+  if(!hz||duration===undefined||!canStartOutput(alternate))return;
+  const job={audio:null,osc:null,gain:null,media:null,url:null,finishing:false,started:false,duration,level,startTime:0,alternate};
+  referencePlayback=job;if(active&&!held){clearDetection();breakRun();renderSessionStats();}
   syncReferenceControls();setText('referenceRemaining','準備中');setText('referenceStatus','基準音を準備しています。');
   // Bound a stalled resume/play; do not report an inaudible output as proven audible.
   setTimeout(()=>{if(referencePlayback===job&&!job.finishing&&!job.started)finishReferenceTone(job,'再生できません：応答がありません。別方式または再試行を選んでください。');},5000);
   try{
-    setAudioSessionType('playback');
     if(alternate){
+      setAudioSessionType('playback');
       // Explicit user gesture; independent HTML media path if Web Audio is silent.
       if(typeof window.Audio!=='function')throw Error('別方式に対応していません。');
       job.url=URL.createObjectURL(referenceWave(hz,job.duration??4,job.level,job.duration===null));
@@ -212,9 +276,7 @@ async function playReferenceTone(alternate=false){
       referenceStarted(job,hz,true);
       return;
     }
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)throw Error('Web Audio非対応です。');
-    job.audio=new AC();await job.audio.resume();
+    const group=acquireAudio(job,'reference');job.audio=group.c;await group.ready;
     if(referencePlayback!==job||job.finishing)return;
     if(job.audio.state!=='running')throw Error('音声出力を開始できません。');
     if(hz>=job.audio.sampleRate/2)throw Error('この端末の再生可能範囲を超えています。');
@@ -345,16 +407,16 @@ function cancelNoise(message){
   noiseTrial=null;
   $('noiseProgress').hidden=true;$('noiseProgress').value=0;
   setText('noiseStart','環境雑音を測定');$('noiseStart').disabled=!active;$('noiseReset').disabled=!active||!ambientProfile;
-  setText('noiseStatus',message);
+  setText('noiseStatus',message);syncReferenceControls();describeReferenceAvailability();
 }
 function toggleNoise(){
-  if(!active||!ctx||!an||held)return;
+  if(!active||!ctx||!an||held||outputContaminated())return;
   if(noiseTrial){cancelNoise(ambientProfile?'環境雑音の再測定を中止しました。前回の測定値を使用します。':'環境雑音測定を中止しました。');return;}
   noiseTrial=makeNoiseTrial(ctx.sampleRate,an.fftSize);
   clearDetection();
   $('noiseProgress').value=0;$('noiseProgress').hidden=false;
   setText('noiseStart','雑音測定を中止');$('noiseReset').disabled=true;
-  setText('noiseStatus','口笛を吹かずにお待ちください（約2秒）。');
+  setText('noiseStatus','口笛を吹かずにお待ちください（約2秒）。');syncReferenceControls();describeReferenceAvailability();
 }
 function collectNoise(data,rms){
   if(!noiseTrial)return;
@@ -469,7 +531,7 @@ function resetSessionMetric(id){
 }
 for(const id of Object.keys(metricResetLabels))$('reset'+id).addEventListener('click',()=>resetSessionMetric(id));
 function setHold(value){
-  if(value&&(!active||!current||noiseTrial))return;
+  if(value&&(!active||!current||noiseTrial||outputContaminated()))return;
   if(held===value)return;
   held=value;
   setText('hold',held?'ホールド解除':'測定値ホールド');
@@ -477,7 +539,7 @@ function setHold(value){
   $('analysisHold').setAttribute('aria-pressed',String(held));
   setText('holdStatus',held?'ホールド中：表示・集計を一時停止しています。マイクは動作中です。':'測定値ホールドで表示・集計を固定できます。');
   $('sensitivity').disabled=held;$('ref').disabled=held;$('range').disabled=held;
-  $('noiseStart').disabled=!active||held;
+  $('noiseStart').disabled=!active||held||outputContaminated();
   $('noiseReset').disabled=!active||held||!ambientProfile;
   setText('state',held?'ホールド中':active?'測定中':'停止中');
   if(!held){clearDetection();setText('level','—');}
@@ -777,35 +839,37 @@ function redrawAnalysis(){
   // Keep live acoustic text synchronized even when its pane is hidden.
   if(analysisPane!=='tone')renderAcoustic();
 }
-async function start(){
-  if(active||referencePlayback||metroAudioJob||$('start').disabled)return;
-  setControlDisabled('start',true);syncReferenceControls();describeReferenceAvailability();
+async function start(internalRhythm=false){
+  if(!canStartMic(internalRhythm===true))return;
+  const job={rhythm:internalRhythm===true,stream:null,stopping:false};micJob=job;syncReferenceControls();describeReferenceAvailability();
   setText('state','起動中');showStatus('マイクの起動・許可を待っています。');
   try{
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('マイク利用にはHTTPSのWebページが必要です。');
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)throw Error('Web Audio非対応です。');
-    setAudioSessionType('auto');
-    ctx=new AC();await ctx.resume();
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
-    await ctx.resume();
+    const group=acquireAudio(job,'mic'),c=group.c;await group.ready;
+    if(micJob!==job||job.stopping)return;
+    const received=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
+    if(micJob!==job||job.stopping||document.hidden){received.getTracks().forEach(t=>t.stop());if(micJob===job)await stop();return;}
+    job.stream=received;stream=received;ctx=c;
+    if(c.state!=='running')await audioTimeout(c.resume());
+    if(micJob!==job||job.stopping)return;
+    if(c.state!=='running')throw Error('音声処理が中断されています。');
+    received.getAudioTracks().forEach(t=>t.addEventListener?.('ended',()=>{if(micJob===job)void stop();}));
     an=ctx.createAnalyser();an.fftSize=8192;an.smoothingTimeConstant=.12;
     source=ctx.createMediaStreamSource(stream);source.connect(an);
     const bins=new Float32Array(an.frequencyBinCount),wave=new Float32Array(an.fftSize);
     lo=Infinity;hi=0;lastPaint=0;resetAnalysis();clearDetection();
     setText('min','—');setText('max','—');
-    active=true;setControlDisabled('stop',false);setText('state','測定中');
-    resetNoiseUi();
-    const actual=stream.getAudioTracks()[0].getSettings?.()||{};
+    active=true;resetNoiseUi();syncReferenceControls();describeReferenceAvailability();
+    let actual={};try{actual=stream.getAudioTracks()[0].getSettings?.()||{};}catch{}
     setText('config',`サンプルレート ${ctx.sampleRate} Hz / FFT ${an.fftSize} / AGC: ${actual.autoGainControl??'不明'} / 雑音抑制: ${actual.noiseSuppression??'不明'} / エコー除去: ${actual.echoCancellation??'不明'}`);
     showStatus('音を入力してください。');
     function tick(t){
-      if(!active)return;
+      if(!active||micJob!==job||job.stopping)return;
       raf=requestAnimationFrame(tick);
       advanceHistory(t);
       if(t-lastPaint<100)return;
       lastPaint=t;
-      if(held)return;
+      syncAudioUi();if(held)return;
       an.getFloatFrequencyData(bins);an.getFloatTimeDomainData(wave);
       let sum=0;for(const x of wave)sum+=x*x;
       const rms=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/wave.length)));
@@ -826,32 +890,33 @@ async function start(){
       setText('freq',p.hz.toFixed(1)+' Hz');
       setText('cent',(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent');
       updateTunerDisplay();
-      setControlDisabled('capture',false);
+      const mixed=outputContaminated();setControlDisabled('capture',mixed);
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
       const quality=detectionConfidence(p,stable,sensitivity);
       showQuality(quality);
-      setControlDisabled('hold',false);
-      trackFrame(t,p.hz,quality.key);
-      if(stable>=3){
+      setControlDisabled('hold',mixed);
+      trackFrame(t,mixed?null:p.hz,quality.key);
+      if(mixed){stable=0;previous=0;}
+      if(!mixed&&stable>=3){
         lo=Math.min(lo,p.hz);hi=Math.max(hi,p.hz);
         setText('min',noteOf(lo,ref).name+' / '+lo.toFixed(0)+'Hz');
         setText('max',noteOf(hi,ref).name+' / '+hi.toFixed(0)+'Hz');
       }
     }
     raf=requestAnimationFrame(tick);
-  }catch(e){await stop();showStatus('開始できません：'+e.message);}
+  }catch(e){if(micJob===job){await stop();showStatus('開始できません：'+e.message);}}
 }
 async function stop(){
-  if(metroAudioJob)return;
+  const job=micJob;if(!job||job.stopping)return;job.stopping=true;
   if(rhythm.phase==='running')void rhythmFinish('マイク測定が停止したため練習を終了しました。',false);
   active=false;cancelAnimationFrame(raf);
   setControlDisabled('stop',true);setControlDisabled('hold',true);setControlDisabled('capture',true);
   if(held)setHold(false);
-  stream?.getTracks().forEach(t=>t.stop());
-  try{source?.disconnect();await ctx?.close();}catch{}
+  job.stream?.getTracks().forEach(t=>t.stop());
+  try{source?.disconnect();an?.disconnect();}catch{}
   stream=ctx=an=source=null;
-  setAudioSessionType('auto');
+  await releaseAudio(job);if(micJob!==job)return;micJob=null;
   clearDetection();
   setControlDisabled('start',false);setControlDisabled('stop',true);setText('state','停止中');
   syncReferenceControls();describeReferenceAvailability();
@@ -863,7 +928,7 @@ async function stop(){
 function render(){const out=$('entries');out.replaceChildren();$('count').textContent=records.length+'件';if(!records.length){out.textContent='まだ研究記録はありません。';return;}for(const r of [...records].reverse()){const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=r.title;const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(r.date).toLocaleString('ja-JP')+' / '+(r.hz?`${r.hz.toFixed(1)} Hz・${noteOf(r.hz,r.referenceHz||440).name}`:'周波数未記録');const text=document.createElement('p');text.textContent=[`下顎：${r.jaw} ／ 舌：${r.tongue}`,r.distance?`距離：${r.distance} cm`:'',r.capture?`測定時入力：${r.capture.rmsDbfs.toFixed(1)} dBFS（未校正）`:'',r.memo].filter(Boolean).join('\n');el.append(title,meta,text);out.append(el);}}
 function persist(next){try{localStorage.setItem(key,JSON.stringify(next));records=next;render();return true;}catch(e){$('saveStatus').textContent='保存失敗：空き容量やブラウザ設定を確認してください。';return false;}}
 try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))records=v;}catch{$('saveStatus').textContent='既存記録を読み込めませんでした。';}render();
-$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!current)return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
+$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!current||outputContaminated())return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
 $('form').onsubmit=e=>{e.preventDefault();const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:$('title').value.trim(),hz:capture?.hz||Number($('manual').value)||null,referenceHz:capture?.referenceHz||Number($('ref').value),distance:Number($('distance').value)||null,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture};if(!r.title)return;if(persist([...records,r])){$('saveStatus').textContent='保存しました。';$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();}};
 // D-002: distinguish backups made on the same day, using the device's local time.
 let lastBackupStamp='',backupSequence=0;
@@ -874,7 +939,7 @@ function backupFilename(now=new Date()){
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
-window.addEventListener('pagehide',()=>{if(rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');stream?.getTracks().forEach(t=>t.stop());if(referencePlayback)finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');void metroStop();});
+window.addEventListener('pagehide',()=>void stopAllAudio());$('duplexMode').addEventListener('change',setDuplexMode);
 
 // Sensitivity and ambient calibration are session settings, not research storage.
 $('sensitivity').addEventListener('input',()=>{
@@ -1065,7 +1130,7 @@ function metroRead(){
   const v=Number($('metroVolume').value),volume=Number.isFinite(v)?Math.max(0,Math.min(100,v)):.6*100;
   return {bpm,beats,unit,sub,sound,volume,step:60/bpm/sub,accents:metro.accents.slice(0,beats)};
 }
-function metroAudioBlocked(){return Boolean(active||ctx||stream||referencePlayback||metroAudioJob||$('start').disabled);}
+function metroAudioBlocked(){return !canStartOutput();}
 function metroSyncControls(){
   const busy=metro.phase!=='idle',cfg=metroRead(),visual=$('metroSound').value==='visual';
   for(const id of ['metroBpm','metroSlider','metroMinus1','metroMinus5','metroPlus1','metroPlus5','metroTap','metroBeats','metroUnit','metroSub','metroSound','metroVolume'])practiceDisabled(id,busy);
@@ -1074,7 +1139,7 @@ function metroSyncControls(){
   rhythmSyncControls();
   practiceDisabled('metroStop',metro.phase==='idle'||metro.phase==='stopping');
   if(!busy){
-    const message=!cfg?'BPMは20〜300の整数で入力してください。':!visual&&metroAudioBlocked()?'音声版はマイク・基準音を停止してから開始してください。':visual?'視覚のみ：マイク測定と同時使用できます。':'音声版：マイク・基準音とは同時使用できません。';
+    const message=!cfg?'BPMは20〜300の整数で入力してください。':!visual&&metroAudioBlocked()?'音声版を開始できません。測定・音声設定を確認してください。':visual?'視覚のみ：マイク測定と同時使用できます。':duplexEnabled?'音声版：マイク測定と同時使用できます。':'音声版：マイク・基準音とは同時使用できません。';
     setText('metroStatus',message);
   }
 }
@@ -1170,14 +1235,11 @@ async function metroStart(){
     setText('metroStatus','視覚メトロノーム動作中。');metroVisualTick(metro.token);return;
   }
   const job={audio:null,origin:0,next:0,config:cfg,nodes:new Set(),finishing:false};
-  metroAudioJob=job;metro.phase='starting';setControlDisabled('start',true);syncReferenceControls();describeReferenceAvailability();
+  metroAudioJob=job;metro.phase='starting';if(active&&!held){clearDetection();breakRun();renderSessionStats();}syncReferenceControls();describeReferenceAvailability();
   metroRenderBeat(-1);renderPracticeMini();setText('metroStatus','音声クリックを準備しています。');
   setTimeout(()=>{if(metroAudioJob===job&&metro.phase==='starting')void metroStop('音声出力の準備がタイムアウトしました。');},5000);
   try{
-    setAudioSessionType('playback');
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)throw Error('Web Audio非対応です。');
-    job.audio=new AC();await job.audio.resume();
+    const group=acquireAudio(job,'metro');job.audio=group.c;await group.ready;
     if(metroAudioJob!==job||job.finishing)return;
     if(job.audio.state!=='running')throw Error('音声出力を開始できません。');
     job.origin=job.audio.currentTime+.06;metro.phase='running';
@@ -1191,9 +1253,7 @@ async function metroStop(message='停止しました。'){
     job.finishing=true;
     for(const node of job.nodes){try{node.osc.onended=null;node.osc.stop();}catch{}try{node.osc.disconnect();node.gain.disconnect();}catch{}}
     job.nodes.clear();
-    try{await job.audio?.close();}catch{setText('metroStatus','音声出力を終了できません。ページを開き直してください。');return;}
-    if(metroAudioJob!==job)return;
-    metroAudioJob=null;setAudioSessionType('auto');setControlDisabled('start',false);
+    await releaseAudio(job);if(metroAudioJob!==job)return;metroAudioJob=null;markOutputEnd();
   }
   metro.phase='idle';metro.index=-2;metroRenderBeat(-1);metroPulse(-1);syncReferenceControls();describeReferenceAvailability();renderPracticeMini();
   setText('metroStatus',typeof message==='string'?message:'停止しました。');
@@ -1208,7 +1268,7 @@ for(const id of ['metroBeats','metroUnit','metroSub','metroSound','metroVolume']
 for(let i=1;i<=12;i++)$('metroBeat'+i).addEventListener('click',()=>{if(metro.phase==='idle'){metro.accents[i-1]=(metro.accents[i-1]+2)%3;metroRenderConfig();}});
 $('metroStart').addEventListener('click',metroStart);
 $('metroStop').addEventListener('click',()=>metroStop());
-document.addEventListener?.('visibilitychange',()=>{if(document.hidden&&rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');if(document.hidden&&metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');});
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)return;if(duplexEnabled)void stopAllAudio();else{if(rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');if(metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');}});
 metroRenderConfig();
 
 // R-2: silent visual timing tool. A separate short waveform reader uses the
@@ -1222,7 +1282,7 @@ function rhythmConfig(){
 }
 function rhythmNewStats(){return {next:0,targets:0,hits:0,misses:0,early:0,late:0,extras:0,count:0,sum:0,max:0,matched:0,pending:new Map(),history:[],last:null};}
 function rhythmBusy(){return ['starting','running','stopping'].includes(rhythm.phase);}
-function rhythmBlocked(){return Boolean(active||ctx||stream||referencePlayback||metroAudioJob||metro.phase!=='idle'||$('start').disabled);}
+function rhythmBlocked(){return Boolean(micJob||audioUnavailable()||referencePlayback||metroAudioJob||metro.phase!=='idle');}
 function rhythmSyncControls(){
   const busy=rhythmBusy(),cfg=rhythmConfig();
   for(const id of ['rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance','rhythmSensitivity'])practiceDisabled(id,busy);
@@ -1460,17 +1520,18 @@ async function rhythmStart(){
   rhythm.lastFrame=null;rhythm.lastRender=-Infinity;rhythm.scoring=false;rhythm.det=rhythmDetector();rhythm.lastSignal=null;rhythm.lastGate=null;rhythmInputDisplay();
   const token=++rhythm.token;rhythmShowConfig();rhythmRenderStats();rhythmPosition(0,false,false);
   setText('rhythmStatus','マイクを準備しています。');
-  await start();
+  await start(true);
+  if(token!==rhythm.token)return;
   if(!active||!an||!ctx||rhythm.cancel||document.hidden||practiceTool!=='rhythm'||$('view-training').hidden){
     rhythm.phase='stopping';if(active)await stop();rhythm.phase='stopped';
-    setText('rhythmStatus','練習を開始できませんでした。マイクの許可・状態を確認してください。');rhythmPosition(0,false,false);rhythmSyncControls();metroSyncControls();return;
+    setText('rhythmStatus','練習を開始できませんでした。マイクの許可・状態を確認してください。');rhythmPosition(0,false,false);syncReferenceControls();describeReferenceAvailability();return;
   }
-  rhythm.wave=new Float32Array(an.fftSize);rhythm.phase='running';rhythmSyncControls();metroSyncControls();
+  rhythm.wave=new Float32Array(an.fftSize);rhythm.phase='running';syncReferenceControls();
   setText('rhythmStatus','予備カウント中：1小節後に発音を始めてください。');
   rhythm.raf=requestAnimationFrame(t=>rhythmTick(t,token));
 }
 async function rhythmFinish(message='練習を停止しました。',closeMic=true){
-  if(rhythm.phase==='starting'){rhythm.cancel=true;setText('rhythmStatus','マイク準備完了後に停止します。');return;}
+  if(rhythm.phase==='starting'){rhythm.cancel=true;rhythm.token++;rhythm.phase='stopped';if(micJob?.rhythm)await stop();setText('rhythmStatus',message);rhythmSyncControls();metroSyncControls();return;}
   if(rhythm.phase!=='running')return;
   rhythm.phase='stopping';rhythm.token++;cancelAnimationFrame(rhythm.raf);rhythm.wave=null;rhythmFFTCache=null;rhythm.lastSignal=null;rhythm.lastGate=null;rhythmInputDisplay();
   if(rhythm.origin!==null&&rhythm.lastFrame!==null){
@@ -1480,7 +1541,7 @@ async function rhythmFinish(message='練習を停止しました。',closeMic=tr
   rhythm.stats.pending.clear();
   rhythmPosition(0,false,false);rhythmRenderStats();rhythmSyncControls();
   if(closeMic&&active)await stop();
-  rhythm.phase='stopped';setText('rhythmStatus',message);rhythmSyncControls();metroSyncControls();
+  rhythm.phase='stopped';setText('rhythmStatus',message);syncReferenceControls();describeReferenceAvailability();
 }
 function rhythmReset(){
   if(rhythmBusy())return;

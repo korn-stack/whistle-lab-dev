@@ -1049,7 +1049,7 @@ async function stop(){
 function render(){const out=$('entries');out.replaceChildren();$('count').textContent=records.length+'件';if(!records.length){out.textContent='まだ研究記録はありません。';return;}for(const r of [...records].reverse()){const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=r.title;const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(r.date).toLocaleString('ja-JP')+' / '+(r.hz?`${r.hz.toFixed(1)} Hz・${noteOf(r.hz,r.referenceHz||440).name}`:'周波数未記録');const text=document.createElement('p');text.textContent=[`下顎：${r.jaw} ／ 舌：${r.tongue}`,r.distance?`距離：${r.distance} cm`:'',r.capture?`測定時入力：${r.capture.rmsDbfs.toFixed(1)} dBFS（未校正）`:'',r.memo].filter(Boolean).join('\n');el.append(title,meta,text);out.append(el);}}
 function persist(next){try{localStorage.setItem(key,JSON.stringify(next));records=next;render();return true;}catch(e){$('saveStatus').textContent='保存失敗：空き容量やブラウザ設定を確認してください。';return false;}}
 try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))records=v;}catch{$('saveStatus').textContent='既存記録を読み込めませんでした。';}render();
-$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!active||!current||researchBlocked())return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
+$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!active||!current||researchBlocked())return;const nextCapture={...current};if((capture||$('manual').value.trim())&&!window.confirm('未保存の周波数・測定値を新しい測定値に置き換えますか？'))return;capture=nextCapture;$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;openChildView('experiment');};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
 $('form').onsubmit=e=>{e.preventDefault();const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:$('title').value.trim(),hz:capture?.hz||Number($('manual').value)||null,referenceHz:capture?.referenceHz||Number($('ref').value),distance:Number($('distance').value)||null,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture};if(!r.title)return;if(persist([...records,r])){$('saveStatus').textContent='保存しました。';$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();}};
 // D-002: distinguish backups made on the same day, using the device's local time.
 let lastBackupStamp='',backupSequence=0;
@@ -1084,8 +1084,9 @@ for(const id of ['ref','range'])$(id).addEventListener('change',()=>{if(!held){c
 window.addEventListener('resize',()=>{if(viewName==='analysis')redrawAnalysis();});
 
 // STEP 8-4-B-01: presentation/navigation only.
-const viewLabels={measure:'リアルタイム測定',analysis:'音響分析',experiment:'実験室',records:'研究記録',settings:'設定'};
-let viewName='measure';
+const viewLabels={measure:'リアルタイム測定',analysis:'音響分析',training:'練習',settings:'設定',data:'データ管理',experiment:'新規研究記録',records:'保存済み研究記録',backup:'バックアップ・復元'};
+const primaryViews=new Set(['measure','analysis','training','settings']);
+let viewName='measure',primaryView='measure',viewTrail=[];
 // E-003: four internal views, preserving the same session and analysis settings.
 const analysisPanes={frequency:'Frequency',pitch:'Pitch',tone:'Tone',time:'Time'};
 let analysisPane='frequency';
@@ -1208,15 +1209,11 @@ function practiceLap(){
   c.laps.push(practiceElapsed());practiceRenderLaps();renderPracticeClock();
 }
 function openPracticeTools(tool=practiceTool){
-  // Keep the existing five primary navigation destinations.
-  openView('measure');
-  $('view-measure').hidden=true;$('view-training').hidden=false;
+  openView('training');
   selectPracticeTool(typeof tool==='string'?tool:practiceTool);
-  setText('pageLabel','練習ツール');renderPracticeClock();window.scrollTo({top:0,behavior:'auto'});
+  renderPracticeClock();
 }
-$('practiceOpen').addEventListener('click',openPracticeTools);
 $('practiceMiniOpen').addEventListener('click',()=>openPracticeTools(practiceClock.phase==='idle'?'metro':metro.phase==='idle'?'clock':practiceTool));
-$('practiceBack').addEventListener('click',()=>openView('measure'));
 $('practiceTimerMode').addEventListener('click',()=>practiceSelectMode('timer'));
 $('practiceStopwatchMode').addEventListener('click',()=>practiceSelectMode('stopwatch'));
 for(const sec of practicePresets)$('practicePreset'+sec).addEventListener('click',()=>{if(!practiceLocked()){$('practiceSeconds').value=String(sec);practiceConfigure();}});
@@ -1682,7 +1679,7 @@ function rhythmMemo(){
     '画面・入力遅延未校正。未完了の拍は採点外。'];
   const memo=$('memo'),block=lines.join('\n');
   if(!memo.value.includes(block))memo.value+=(memo.value.trim()?'\n\n':'')+block;
-  openView('experiment');
+  openChildView('experiment');
 }
 $('practiceRhythmTool').addEventListener('click',()=>selectPracticeTool('rhythm'));
 for(const id of ['rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance'])$(id).addEventListener(id==='rhythmBpm'?'input':'change',rhythmShowConfig);
@@ -1694,35 +1691,48 @@ $('rhythmAttach').addEventListener('click',rhythmMemo);
 rhythmShowConfig();
 rhythmRenderStats();
 
-function openView(name){
-  if(!Object.prototype.hasOwnProperty.call(viewLabels,name))return;
-  if(practiceTool==='rhythm'&&rhythmBusy())void rhythmFinish('練習画面を離れたため終了しました。');
+// D-003: one visible view, four root tabs and in-app back navigation.
+function showView(name){
+  if(viewName==='training'&&name!=='training'&&practiceTool==='rhythm'&&rhythmBusy())void rhythmFinish('練習画面を離れたため終了しました。');
   viewName=name;
-  $('view-training').hidden=true;
   for(const key of Object.keys(viewLabels))$('view-'+key).hidden=key!==name;
   for(const b of document.querySelectorAll('.bottom-nav [data-view]')){
-    if(b.dataset.view===name)b.setAttribute('aria-current','page');
+    if(b.dataset.view===primaryView)b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   }
   setText('pageLabel',viewLabels[name]);
   renderPracticeClock();
   if(name==='analysis'){
-    // Cache is a reference to the latest FFT buffer; redraw a hidden canvas on reveal.
     setText('spectrumStatus',lastSpectrum?(held?'ホールド中のスペクトル（相対レベル）':'直近のスペクトル（相対レベル）'):'マイク測定を開始するとスペクトルを表示します。');
     requestAnimationFrame(()=>{if(viewName==='analysis')redrawAnalysis();});
   }
   window.scrollTo({top:0,behavior:'auto'});
 }
-for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>{if(b.id==='spectrumLink')openAnalysisPane('frequency');openView(b.dataset.view);});
-// Preserve the original capture handler and only navigate after a real capture.
-$('capture').addEventListener('click',()=>{if(active&&current&&!researchBlocked()&&capture)openView('experiment');});
+function openView(name){
+  if(!primaryViews.has(name))return;
+  primaryView=name;viewTrail=[];showView(name);
+}
+function openChildView(name){
+  if(!Object.prototype.hasOwnProperty.call(viewLabels,name)||primaryViews.has(name)||viewName===name)return;
+  viewTrail.push(viewName);showView(name);
+}
+function backView(){
+  if(!viewTrail.length){openView(primaryView);return;}
+  showView(viewTrail.pop());
+}
+for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>{
+  if(b.id==='spectrumLink')openAnalysisPane('frequency');
+  const name=b.dataset.view;
+  if(primaryViews.has(name))openView(name);else openChildView(name);
+});
+for(const b of document.querySelectorAll('[data-back]'))b.addEventListener('click',backView);
 // E-002: proxy to the existing buttons synchronously; one microphone/session/capture path.
 for(const [id,mirror] of Object.entries(analysisControlIds)){
   $(mirror).addEventListener('click',()=>$(id).click());
 }
 
 // Reflect existing save/restore outcomes without changing the data pipeline.
-const syncSaveStatus=()=>{$('recordStatus').textContent=$('saveStatus').textContent;};
+const syncSaveStatus=()=>{for(const id of ['recordStatus','recordsStatus'])$(id).textContent=$('saveStatus').textContent;};
 const saveObserver=new MutationObserver(syncSaveStatus);
 saveObserver.observe($('saveStatus'),{subtree:true,childList:true,characterData:true});
 syncSaveStatus();

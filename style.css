@@ -388,3 +388,9 @@ body {overflow-anchor:none}
 .metro-correction summary {min-height:44px;padding:12px 0;font-size:13px;color:var(--accent);cursor:pointer}
 .metro-correction[open] {padding-bottom:10px}
 .metro-correction[open] > :not(summary) {margin-top:8px}
+
+/* P-05/P-15: data-only protection, visible solely when needed. */
+.data-protection {border:1px solid var(--line);border-radius:var(--radius);background:var(--inset);padding:12px;display:grid;gap:8px}
+#dataHealth[data-protected="yes"] {color:#f7c66b}
+#dataHealth[data-protected="no"] {color:var(--muted)}
+#dataProtectionPanel button,#exportRecoveryArchive {min-height:44px;text-align:left;white-space:normal}

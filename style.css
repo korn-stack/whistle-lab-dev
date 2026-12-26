@@ -374,3 +374,6 @@ body {overflow-anchor:none}
 #rhythmDetectLight[data-signal="sounding"] {border-color:#70AE91;color:#9BE8AC}
 #rhythmDetectLight[data-signal="candidate"] {color:#E6D4A1}
 #rhythmDetectLight[data-signal="noise"] {color:#F0CB93}
+
+/* R-05-01: compact opt-in control */
+.duplex-option{display:flex;align-items:center;gap:8px;cursor:pointer}.duplex-option input{width:18px;height:18px;flex:none}

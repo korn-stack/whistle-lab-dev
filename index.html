@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=R2-001">
+<link rel="stylesheet" href="style.css?v=R0501S1">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,10 +16,11 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 R-2-001">DEV · R-2-001</span>
+    <span class="dev-tag" aria-label="検証専用 R-05-01-S1">DEV · R-05-01-S1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
+      <p id="duplexMeasureHint" class="muted" aria-live="polite">同時使用 OFF</p>
       <button type="button" id="practiceOpen" class="practice-entry">練習ツール・時間管理・メトロノーム・リズム</button>
       <div class="panel pitch-panel" id="pitchPanel" data-match="none">
         <div class="spread">
@@ -84,7 +85,7 @@
         <div class="grid reference-actions"><button type="button" id="referencePlay" disabled>基準音を再生</button><button type="button" id="referenceStop" disabled>基準音を停止</button></div>
         <button type="button" id="referenceAlternate" disabled>音が鳴らない時：別方式で再生</button>
         <p class="status" id="referenceStatus" role="status">目標音を選んでください。</p>
-        <p class="muted">正弦波を設定時間だけ再生します。音量100%は従来の基準音と同じ出力です。端末の音量は小さめから確認してください。時間と音量は再生前に調整できます。無音の場合は別方式を選べます。基準音再生中はマイク測定を停止し、音が測定に混ざらないようにします。針の平滑化は表示専用。数値・測定結果には適用しません。速度の違いは、目標音との差が±50 cent以内で変化するときに確認しやすくなります。</p>
+        <p class="muted">正弦波を設定時間だけ再生します。音量100%は従来の基準音と同じ出力です。端末の音量は小さめから確認してください。時間と音量は再生前に調整できます。無音の場合は別方式を選べます。同時使用を設定でONにすると、マイク測定と併用できます（練習用）。別方式は単独再生のみ。針の平滑化は表示専用。数値・測定結果には適用しません。速度の違いは、目標音との差が±50 cent以内で変化するときに確認しやすくなります。</p>
       </div>
       <div class="panel">
         <div class="spread"><h2>音域・持続時間</h2><small>今回の測定</small></div>
@@ -129,7 +130,7 @@
     </section>
     <section id="view-analysis" class="view" aria-label="分析" hidden>
       <div class="panel analysis-actions-panel" role="group" aria-label="測定操作">
-        <div class="spread"><h2>測定操作</h2><span class="tag" id="analysisState">停止中</span></div>
+        <div class="spread"><h2>測定操作</h2><span class="tag" id="analysisState">停止中</span></div><p id="duplexAnalysisHint" class="muted" aria-live="polite">同時使用 OFF</p>
         <div class="analysis-actions">
           <button class="main" id="analysisStart" type="button">測定開始</button>
           <button id="analysisStop" type="button" disabled>測定停止</button>
@@ -309,6 +310,9 @@
       </div>
       <div class="panel">
         <h2>測定環境</h2>
+        <label class="duplex-option"><input id="duplexMode" type="checkbox"> 音声出力とマイクの同時使用（練習用）</label>
+        <p id="duplexHint" class="muted" aria-live="polite">同時使用 OFF（従来の測定）</p>
+        <p class="muted">両機能停止中のみ変更できます。再生音の影響がある間は研究集計と測定値添付を保留します。</p>
         <p class="muted" id="config">マイクを開始すると機器情報を表示します。</p>
       </div>
       <div class="panel">
@@ -378,7 +382,7 @@
         <input type="range" id="metroVolume" min="0" max="100" value="60" step="5" aria-label="クリック音量">
         <div class="grid"><button class="main" type="button" id="metroStart">開始</button><button type="button" id="metroStop" disabled>停止</button></div>
         <p class="status" id="metroStatus" role="status">視覚のみはマイク測定と併用できます。</p>
-        <p class="muted">拍を押すと強・弱・無音を設定できます。音声クリックとマイク・基準音は同時使用できません。設定は停止中に変更してください。音量は小さめから確認してください。アプリをバックグラウンドにすると音声版を停止します。</p>
+        <p class="muted">拍を押すと強・弱・無音を設定できます。同時使用をONにすると音声クリックとマイクを併用できます。基準音とは同時使用できません。設定は停止中に変更してください。音量は小さめから確認してください。アプリをバックグラウンドにすると音声版を停止します。</p>
       </div>
       <div class="panel rhythm-panel" id="practiceRhythmPanel" hidden>
         <h2>リズム練習</h2>
@@ -440,6 +444,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=R2-001"></script>
+<script src="app.js?v=R0501S1"></script>
 </body>
 </html>

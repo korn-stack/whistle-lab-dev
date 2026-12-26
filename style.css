@@ -69,7 +69,7 @@ canvas {width:100%;height:230px;display:block;background:var(--inset);border-rad
 .theme-sample {display:flex;align-items:center;gap:10px;padding:10px;background:var(--inset);border:1px solid var(--line);border-radius:var(--radius)}
 .theme-dot {width:28px;height:28px;border-radius:var(--radius);background:var(--accent);flex:none}
 .theme-sample small {display:block}
-.bottom-nav {position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;z-index:20;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:5px 9px calc(5px + env(safe-area-inset-bottom,0px));min-height:var(--nav-height)}
+.bottom-nav {position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;z-index:20;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:5px 9px calc(5px + env(safe-area-inset-bottom,0px));min-height:var(--nav-height)}
 .bottom-nav button {border:0;background:none;border-radius:var(--radius);color:var(--muted);min-height:52px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;font-size:11px;line-height:1;padding:4px 2px;font-weight:500}
 .bottom-nav button[aria-current="page"] {background:var(--card);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent);font-weight:600}
 .nav-icon {display:flex;align-items:center;justify-content:center;width:23px;height:23px;font-size:23px;font-weight:400;line-height:1}
@@ -293,7 +293,12 @@ body {overflow-anchor:none}
 #referenceVolumeValue {font-size:13px;color:var(--accent);white-space:nowrap}
 
 /* T-1: independent training view; fixed mini display above the existing five-tab nav. */
-.practice-entry {text-align:left;color:var(--accent);min-height:44px}
+/* D-003: compact data entry with full-size touch targets. */
+.data-entry {display:flex;justify-content:flex-end;margin:12px 0}
+.data-entry button {min-height:44px;width:auto;font-size:12px;padding:8px 12px}
+.data-links {display:grid;gap:8px;margin-top:12px}
+.data-links button {display:flex;align-items:center;justify-content:space-between;min-height:44px;text-align:left;gap:8px}
+[data-back] {min-height:44px;flex:0 0 auto;width:auto;padding:8px 12px}
 .practice-panel #practiceBack {font-size:12px;min-height:44px}
 .practice-modes button[aria-pressed="true"],.practice-presets button[aria-pressed="true"] {border-color:var(--accent);background:var(--accent);color:var(--bg)}
 .practice-display {display:grid;gap:4px;text-align:center;border:1px solid var(--line);border-radius:var(--radius);background:var(--inset);padding:12px;min-height:112px}

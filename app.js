@@ -102,7 +102,12 @@ function outputLevelFromPercent(value){
   return p<=1?p*.01:.01+(p-1)*.79/99;
 }
 function referenceVolumeLevel(){return outputLevelFromPercent(Number($('referenceVolume').value));}
-function metroVolumeLevel(percent){return .65*outputLevelFromPercent(percent);}
+// D-003-V1: retain the exact old curve through 75%; extend only upper range.
+function metroVolumeLevel(percent){
+  const p=Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):0;
+  const knee=.65*outputLevelFromPercent(75);
+  return p<=75?.65*outputLevelFromPercent(p):knee+(p-75)/25*(.8-knee);
+}
 function syncReferenceControls(){
   const job=referencePlayback,custom=$('targetNote').value==='custom',locked=held||Boolean(job);
   $('targetCustomField').hidden=!custom;
@@ -144,6 +149,48 @@ function outputContaminated(){return audioOutputBusy()||performance.now()<output
 let aecSelected=false;
 const audioVolumeLegacyKey='whistle-lab-dev-audio-volumes-v1';
 const audioVolumeKey='whistle-lab-dev-audio-volumes-v2';
+const metroCorrectionKey='whistle-lab-dev-metro-correction-v1';
+let metroCorrection=100,metroCorrectionDirty=false,metroCorrectionStorage='';
+function validMetroCorrection(v){return Number.isInteger(v)&&v>=25&&v<=100;}
+function loadMetroCorrection(){
+  try{const raw=localStorage.getItem(metroCorrectionKey);if(raw===null)return;
+    const saved=JSON.parse(raw);if(saved?.version!==1||!validMetroCorrection(saved.percent))throw Error('形式不一致');
+    metroCorrection=saved.percent;
+  }catch{metroCorrectionStorage='補正を読み込めません。100%（補正なし）を使用します。';}
+}
+function flushMetroCorrection(){
+  if(!metroCorrectionDirty)return;
+  try{localStorage.setItem(metroCorrectionKey,JSON.stringify({version:1,percent:metroCorrection}));metroCorrectionDirty=false;metroCorrectionStorage='補正を保存しました。';}
+  catch{metroCorrectionStorage='補正を保存できません。今回のみ適用します。';}
+  setText('metroCorrectionStorage',metroCorrectionStorage);
+}
+// Follow the requested profile; apply attenuation during pending/active/stopping mic jobs.
+function metroCorrectionActive(){return aecSelected&&!!micJob?.aecRequested;}
+function metroEffectiveLevel(percent){return metroVolumeLevel(percent)*(metroCorrectionActive()?metroCorrection/100:1);}
+function syncMetroCorrection(){
+  const enabled=aecSelected&&duplexEnabled,visual=$('metroSound').value==='visual';
+  practiceHidden('metroCorrectionPanel',!enabled);
+  practiceDisabled('metroCorrection',!enabled||visual||audioUnavailable()||metro.phase==='starting'||metro.phase==='stopping');
+  if($('metroCorrection').value!==String(metroCorrection))$('metroCorrection').value=String(metroCorrection);
+  setText('metroCorrectionValue',metroCorrection+'%');
+  setText('metroCorrectionState',!enabled||visual?'補正なし':metroCorrectionActive()?(active&&!micJob?.stopping?'マイク測定中・補正適用':'マイク切り替え中・補正適用'):'マイク停止中・補正なし');
+  setText('metroCorrectionStorage',metroCorrectionStorage);
+  const job=metroAudioJob;
+  if(job&&metro.phase==='running'&&!job.finishing&&job.volumeBus){
+    const level=metroEffectiveLevel(job.config.volume);
+    if(Math.abs(job.volumeRamp.to-level)>1e-10){
+      try{rampVolumeBus(job,level,.15);}catch(e){void metroStop('音量補正エラー：'+e.message);}
+    }
+  }
+}
+function saveMetroCorrection(){
+  const el=$('metroCorrection'),v=Number(el.value);
+  if(el.disabled||!validMetroCorrection(v)){el.value=String(metroCorrection);return;}
+  metroCorrection=v;metroCorrectionDirty=true;metroCorrectionStorage='補正の保存待ち。';
+  syncMetroCorrection();
+  if(volumeSaveTimer!==null)clearTimeout(volumeSaveTimer);
+  volumeSaveTimer=setTimeout(flushVolumeProfiles,150);
+}
 const volumeDefaults={offRef:1,offMetro:1,onRef:1,onMetro:1};
 let volumeProfiles={...volumeDefaults},volumeStorageStatus='音量設定はこのブラウザに自動保存します。';
 function validVolume(v){return typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=100;}
@@ -183,18 +230,19 @@ function initVolumeBus(job,level){
   bus.gain.setValueAtTime(level,t);job.volumeRamp={from:level,to:level,start:t,end:t};
   bus.connect(job.audio.destination);
 }
-function rampVolumeBus(job,level){
+function rampVolumeBus(job,level,duration=LIVE_VOLUME_RAMP){
   if(!job?.volumeBus||job.finishing||!Number.isFinite(level)||level<0||level>.8)throw Error('音量変更できません。');
   const t=job.audio.currentTime,r=job.volumeRamp;
   const from=t>=r.end?r.to:r.from+(r.to-r.from)*Math.max(0,Math.min(1,(t-r.start)/(r.end-r.start)));
   const param=job.volumeBus.gain;
   // Re-anchor to the previous ramp's value at current audio time, including rapid slider gestures.
-  param.cancelScheduledValues(t);param.setValueAtTime(from,t);param.linearRampToValueAtTime(level,t+LIVE_VOLUME_RAMP);
-  job.volumeRamp={from,to:level,start:t,end:t+LIVE_VOLUME_RAMP};
+  param.cancelScheduledValues(t);param.setValueAtTime(from,t);param.linearRampToValueAtTime(level,t+duration);
+  job.volumeRamp={from,to:level,start:t,end:t+duration};
 }
 let volumeSaveTimer=null,volumeDirty=false;
 function flushVolumeProfiles(){
   if(volumeSaveTimer!==null){clearTimeout(volumeSaveTimer);volumeSaveTimer=null;}
+  flushMetroCorrection();
   if(!volumeDirty)return;
   try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:2,volumes:volumeProfiles}));volumeDirty=false;volumeStorageStatus='音量設定を保存しました。';}
   catch{volumeStorageStatus='音量設定を保存できません。今回の調整はページ内でのみ有効です。';}
@@ -210,7 +258,7 @@ function saveVolume(kind,id){
         const level=outputLevelFromPercent(v);rampVolumeBus(job,level);job.level=level;renderReferencePlaying(job);
       }else{
         if(metro.phase!=='running'||job.finishing)throw Error('クリックの音量を変更できません。');
-        rampVolumeBus(job,metroVolumeLevel(v));job.config.volume=v;
+        rampVolumeBus(job,metroEffectiveLevel(v));job.config.volume=v;
         setText('metroStatus',v===0?'音声メトロノーム動作中（無音設定）。':'音声メトロノーム動作中。');
       }
     }catch(e){
@@ -253,7 +301,7 @@ function selectAecMode(){
   if(!duplexEnabled||audioSettingsLocked()){$('aecMode').checked=aecSelected;return;}
   flushVolumeProfiles();aecSelected=$('aecMode').checked;applyVolumeProfiles();metroRenderConfig();syncReferenceControls();describeReferenceAvailability();
 }
-loadVolumeProfiles();applyVolumeProfiles();
+loadVolumeProfiles();loadMetroCorrection();applyVolumeProfiles();
 function audioUnavailable(){return audioClosing||audioFault;}
 function canStartMic(internalRhythm=false){
   return !micJob&&!audioUnavailable()&&!document.hidden&&(!rhythmBusy()||internalRhythm)&&
@@ -1246,7 +1294,7 @@ function selectPracticeTool(tool){
 }
 function metroRead(){
   const bpm=Number($('metroBpm').value),beats=Number($('metroBeats').value),unit=Number($('metroUnit').value),sub=Number($('metroSub').value),sound=$('metroSound').value;
-  if(!Number.isInteger(bpm)||bpm<20||bpm>300||!Number.isInteger(beats)||beats<1||beats>12||![2,4,8].includes(unit)||![1,2,3,4].includes(sub)||!['click','wood','beep','visual'].includes(sound))return null;
+  if(!Number.isInteger(bpm)||bpm<20||bpm>300||!Number.isInteger(beats)||beats<1||beats>12||![2,4,8].includes(unit)||![1,2,3,4].includes(sub)||!['click','wood','beep','clear','visual'].includes(sound))return null;
   const v=Number($('metroVolume').value),volume=Number.isFinite(v)?Math.max(0,Math.min(100,v)):0;
   return {bpm,beats,unit,sub,sound,volume,step:60/bpm/sub,accents:metro.accents.slice(0,beats)};
 }
@@ -1255,6 +1303,7 @@ function metroSyncControls(){
   const busy=metro.phase!=='idle',cfg=metroRead(),visual=$('metroSound').value==='visual';
   for(const id of ['metroBpm','metroSlider','metroMinus1','metroMinus5','metroPlus1','metroPlus5','metroTap','metroBeats','metroUnit','metroSub','metroSound'])practiceDisabled(id,busy);
   practiceDisabled('metroVolume',audioUnavailable()||busy&&(!metroAudioJob||metro.phase!=='running'||metroAudioJob.finishing));
+  syncMetroCorrection();
   for(let i=1;i<=12;i++)practiceDisabled('metroBeat'+i,busy);
   practiceDisabled('metroStart',busy||!cfg||rhythmBusy()||(!visual&&metroAudioBlocked()));
   rhythmSyncControls();
@@ -1318,12 +1367,14 @@ function metroClick(job,index,time){
   if(!accent)return; // Keep muted clicks scheduled so restoring volume does not reset beat phase.
   const strong=part===0&&accent===2;
   const gainLevel=strong?1:part===0?.65:.4;
-  const audio=job.audio,osc=audio.createOscillator(),gain=audio.createGain(),duration=cfg.sound==='wood'?.027:cfg.sound==='beep'?.038:.025;
+  const audio=job.audio,osc=audio.createOscillator(),gain=audio.createGain(),clear=cfg.sound==='clear';
+  const duration=clear?Math.min(.040,cfg.step*.7):cfg.sound==='wood'?.027:cfg.sound==='beep'?.038:.025;
   const node={osc,gain};job.nodes.add(node);
-  osc.type=cfg.sound==='wood'?'triangle':'sine';
-  const freq=cfg.sound==='wood'?(strong?1250:780):cfg.sound==='beep'?(strong?1100:740):(strong?1800:1050);
+  osc.type=clear||cfg.sound==='wood'?'triangle':'sine';
+  const freq=clear?(strong?2100:part===0?1450:950):cfg.sound==='wood'?(strong?1250:780):cfg.sound==='beep'?(strong?1100:740):(strong?1800:1050);
   osc.frequency.setValueAtTime(freq,time);
   gain.gain.setValueAtTime(0,time);gain.gain.linearRampToValueAtTime(gainLevel,time+.002);
+  if(clear)gain.gain.linearRampToValueAtTime(gainLevel*.78,time+duration*.32);
   gain.gain.linearRampToValueAtTime(0,time+duration);
   osc.connect(gain);gain.connect(job.volumeBus);
   osc.onended=()=>{job.nodes.delete(node);try{osc.disconnect();gain.disconnect();}catch{}};
@@ -1363,7 +1414,7 @@ async function metroStart(){
     const group=acquireAudio(job,'metro');job.audio=group.c;await group.ready;
     if(metroAudioJob!==job||job.finishing)return;
     if(job.audio.state!=='running')throw Error('音声出力を開始できません。');
-    initVolumeBus(job,metroVolumeLevel(job.config.volume));job.origin=job.audio.currentTime+.06;metro.phase='running';
+    initVolumeBus(job,metroEffectiveLevel(job.config.volume));job.origin=job.audio.currentTime+.06;metro.phase='running';
     metroSyncControls();setText('metroStatus',cfg.volume===0?'音声メトロノーム動作中（無音設定）。':'音声メトロノーム動作中。');metroPump(job);
   }catch(e){if(metroAudioJob===job&&!job.finishing)await metroStop('開始できません：'+e.message);}
 }
@@ -1387,6 +1438,7 @@ $('metroSlider').addEventListener('input',()=>metroSetBpm(Number($('metroSlider'
 $('metroTap').addEventListener('click',metroTap);
 for(const id of ['metroBeats','metroUnit','metroSub','metroSound'])$(id).addEventListener('change',metroRenderConfig);
 $('metroVolume').addEventListener('input',()=>{saveVolume('Metro','metroVolume');metroRenderConfig();});$('metroVolume').addEventListener('change',flushVolumeProfiles);
+$('metroCorrection').addEventListener('input',saveMetroCorrection);$('metroCorrection').addEventListener('change',flushVolumeProfiles);
 for(let i=1;i<=12;i++)$('metroBeat'+i).addEventListener('click',()=>{if(metro.phase==='idle'){metro.accents[i-1]=(metro.accents[i-1]+2)%3;metroRenderConfig();}});
 $('metroStart').addEventListener('click',metroStart);
 $('metroStop').addEventListener('click',()=>metroStop());

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=R0501S2V2">
+<link rel="stylesheet" href="style.css?v=D003V12">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,12 +16,11 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 R-05-01-S2-V2">DEV · R-05-01-S2-V2</span>
+    <span class="dev-tag" aria-label="検証専用 D-003">DEV · D-003</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
       <p id="duplexMeasureHint" class="muted" aria-live="polite">同時使用 OFF</p>
-      <button type="button" id="practiceOpen" class="practice-entry">練習ツール・時間管理・メトロノーム・リズム</button>
       <div class="panel pitch-panel" id="pitchPanel" data-match="none">
         <div class="spread">
           <h2>検出ピークの音名候補</h2>
@@ -255,9 +254,19 @@
       </div>
       <div class="controls"><button class="main" type="button" data-view="measure">測定画面へ</button></div>
     </section>
-    <section id="view-experiment" class="view" aria-label="実験" hidden>
+    <section id="view-data" class="view" aria-label="データ管理" hidden>
       <div class="panel">
-        <div class="spread"><h2>研究条件・記録</h2><span class="tag">手動記録</span></div>
+        <div class="spread"><h2>データ管理</h2><button type="button" data-back>‹ 戻る</button></div>
+        <div class="data-links">
+          <button type="button" data-view="records">保存済み研究記録 <span aria-hidden="true">›</span></button>
+          <button type="button" data-view="experiment">新規研究記録 <span aria-hidden="true">›</span></button>
+          <button type="button" data-view="backup">バックアップ・復元 <span aria-hidden="true">›</span></button>
+        </div>
+      </div>
+    </section>
+    <section id="view-experiment" class="view" aria-label="新規研究記録" hidden>
+      <div class="panel">
+        <div class="spread"><h2>研究条件・記録</h2><button type="button" data-back>‹ 戻る</button></div>
         <p class="muted">測定結果と身体感覚を同じ記録に残す。手動入力も可能。</p>
         <form id="form">
           <label for="title">研究名・目標音</label>
@@ -281,22 +290,27 @@
         </form>
       </div>
       <div class="controls"><button type="button" data-view="records">保存済み研究を見る</button></div>
-      <p class="muted footnote">自動実験・基準音生成は次工程で実装予定。</p>
+
     </section>
     <section id="view-records" class="view" aria-label="記録" hidden>
       <div class="panel">
-        <div class="spread"><h2>保存済み研究</h2><span id="count" class="tag">0件</span></div>
+        <div class="spread"><h2>保存済み研究</h2><button type="button" data-back>‹ 戻る</button></div>
+        <p id="count" class="muted">0件</p>
+        <p id="recordsStatus" class="status" role="status" aria-live="polite"></p>
         <div id="entries"></div>
       </div>
+    </section>
+    <section id="view-backup" class="view" aria-label="バックアップ・復元" hidden>
       <div class="panel">
-        <h2>データ管理</h2>
+        <div class="spread"><h2>バックアップ・復元</h2><button type="button" data-back>‹ 戻る</button></div>
         <div class="controls">
           <button id="export" type="button">JSONバックアップ</button>
           <button id="importButton" type="button">復元・追加</button>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
         </div>
         <p class="status" id="recordStatus" role="status" aria-live="polite"></p>
-        <p class="muted">記録は現在のブラウザ内にのみ保存。履歴・サイトデータ削除などに備えて定期的に書き出してください。</p>
+        <p class="muted">JSONの対象は研究記録のみです。復元は既存記録を保持し、未登録の記録を追加します。</p>
+        <p class="muted">音量設定はブラウザ内に自動保存され、JSONには含まれません。サイトデータの削除に備えて研究記録を書き出してください。</p>
         <p class="muted">録音の保存機能はまだありません。</p>
       </div>
     </section>
@@ -323,11 +337,12 @@
         <div class="theme-sample"><span class="theme-dot"></span><div><b>研究室（デザインB）</b><small>角丸 4px / 余白 12px / flat</small></div></div>
         <p class="muted">テーマ・表示項目・レイアウトの変更機能は次工程で実装予定。</p>
       </div>
+      <div class="data-entry"><button type="button" id="dataManage" data-view="data">データ管理 ›</button></div>
       <p class="muted footnote">Whistle Lab DEV · 検証専用 · 未校正の研究用試作品。ネットへの録音・研究データ送信なし。</p>
     </section>
     <section id="view-training" class="view" aria-label="練習ツール" hidden>
       <div class="panel practice-tool-nav">
-        <div class="spread"><h2>練習ツール</h2><button type="button" id="practiceBack">測定へ戻る</button></div>
+        <h2>練習ツール</h2>
         <div class="grid practice-modes practice-three" role="group" aria-label="練習ツールの種類"><button type="button" id="practiceClockTool" aria-pressed="true">時間管理</button><button type="button" id="practiceMetroTool" aria-pressed="false">メトロノーム</button><button type="button" id="practiceRhythmTool" aria-pressed="false">リズム練習</button></div>
       </div>
       <div class="panel practice-panel" id="practiceClockPanel">
@@ -442,11 +457,10 @@
   <nav class="bottom-nav" aria-label="メインメニュー">
     <button type="button" data-view="measure" aria-controls="view-measure" aria-current="page"><span class="nav-icon" aria-hidden="true">∿</span><span>測定</span></button>
     <button type="button" data-view="analysis" aria-controls="view-analysis"><span class="nav-icon bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>分析</span></button>
-    <button type="button" data-view="experiment" aria-controls="view-experiment"><span class="nav-icon" aria-hidden="true">△</span><span>実験</span></button>
-    <button type="button" data-view="records" aria-controls="view-records"><span class="nav-icon" aria-hidden="true">▤</span><span>記録</span></button>
+    <button type="button" data-view="training" aria-controls="view-training"><span class="nav-icon" aria-hidden="true">♪</span><span>練習</span></button>
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=R0501S2V2"></script>
+<script src="app.js?v=D003V12"></script>
 </body>
 </html>

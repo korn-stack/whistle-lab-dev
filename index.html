@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=D003V12">
+<link rel="stylesheet" href="style.css?v=D003V1V11">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 D-003">DEV · D-003</span>
+    <span class="dev-tag" aria-label="検証専用 D-003-V1">DEV · D-003-V1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -394,13 +394,21 @@
         <div class="metro-position" id="metroPosition" data-pulse="no">停止中</div>
         <div class="grid">
           <div><label for="metroSub">拍の細分化</label><select id="metroSub"><option value="1" selected>1分割</option><option value="2">2分割</option><option value="3">3連符</option><option value="4">4分割</option></select></div>
-          <div><label for="metroSound">クリック音</label><select id="metroSound"><option value="click" selected>電子クリック</option><option value="wood">木製打楽器風</option><option value="beep">電子ビープ</option><option value="visual">視覚のみ（無音）</option></select></div>
+          <div><label for="metroSound">クリック音</label><select id="metroSound"><option value="click" selected>電子クリック</option><option value="wood">木製打楽器風</option><option value="beep">電子ビープ</option><option value="clear">明瞭クリック</option><option value="visual">視覚のみ（無音）</option></select></div>
         </div>
         <div class="spread"><label for="metroVolume">クリック出力音量 <small id="metroProfile">AEC OFF用</small></label><b id="metroVolumeValue">1%</b></div>
         <input type="range" id="metroVolume" min="0" max="100" value="1" step="1" aria-label="クリック出力音量">
+        <details class="metro-correction" id="metroCorrectionPanel" hidden>
+          <summary>マイク使用中の音量補正</summary>
+          <div class="spread"><label for="metroCorrection">AEC ON時の出力補正</label><b id="metroCorrectionValue">100%</b></div>
+          <input type="range" id="metroCorrection" min="25" max="100" value="100" step="1" aria-label="マイク使用中の音量補正">
+          <p class="muted" id="metroCorrectionState">マイク停止中・補正なし</p>
+          <p class="muted">100%は補正なし。マイク開始後に音が大きい場合は、この値を下げて合わせます。基本音量は変わりません。</p>
+          <p class="muted" id="metroCorrectionStorage" role="status"></p>
+        </details>
         <div class="grid"><button class="main" type="button" id="metroStart">開始</button><button type="button" id="metroStop" disabled>停止</button></div>
         <p class="status" id="metroStatus" role="status">視覚のみはマイク測定と併用できます。</p>
-        <p class="muted">拍を押すと強・弱・無音を設定できます。同時使用をONにすると音声クリックとマイクを併用できます。基準音とは同時使用できません。音声クリックの音量は再生中も調整できます。他の設定は停止中に変更してください。端末とアプリの音量は小さめから徐々に上げてください。アプリをバックグラウンドにすると音声版を停止します。</p>
+        <p class="muted">拍を押すと強・弱・無音を設定できます。同時使用をONにすると音声クリックとマイクを併用できます。基準音とは同時使用できません。音声クリックの音量とAEC ON時の補正は再生中も調整できます。クリック音の種類などは停止中に変更してください。端末とアプリの音量は小さめから徐々に上げてください。アプリをバックグラウンドにすると音声版を停止します。</p>
       </div>
       <div class="panel rhythm-panel" id="practiceRhythmPanel" hidden>
         <h2>リズム練習</h2>
@@ -461,6 +469,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=D003V12"></script>
+<script src="app.js?v=D003V1V11"></script>
 </body>
 </html>

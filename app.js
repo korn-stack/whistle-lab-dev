@@ -1094,20 +1094,203 @@ async function stop(){
   ambientProfile=null;
   showStatus('停止しました。');
 }
-function render(){const out=$('entries');out.replaceChildren();$('count').textContent=records.length+'件';if(!records.length){out.textContent='まだ研究記録はありません。';return;}for(const r of [...records].reverse()){const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=r.title;const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(r.date).toLocaleString('ja-JP')+' / '+(r.hz?`${r.hz.toFixed(1)} Hz・${noteOf(r.hz,r.referenceHz||440).name}`:'周波数未記録');const text=document.createElement('p');text.textContent=[`下顎：${r.jaw} ／ 舌：${r.tongue}`,r.distance?`距離：${r.distance} cm`:'',r.capture?`測定時入力：${r.capture.rmsDbfs.toFixed(1)} dBFS（未校正）`:'',r.memo].filter(Boolean).join('\n');el.append(title,meta,text);out.append(el);}}
-function persist(next){try{localStorage.setItem(key,JSON.stringify(next));records=next;render();return true;}catch(e){$('saveStatus').textContent='保存失敗：空き容量やブラウザ設定を確認してください。';return false;}}
-try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))records=v;}catch{$('saveStatus').textContent='既存記録を読み込めませんでした。';}render();
-$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!active||!current||researchBlocked())return;const nextCapture={...current};if((capture||$('manual').value.trim())&&!window.confirm('未保存の周波数・測定値を新しい測定値に置き換えますか？'))return;capture=nextCapture;$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;openChildView('experiment');};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
-$('form').onsubmit=e=>{e.preventDefault();const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:$('title').value.trim(),hz:capture?.hz||Number($('manual').value)||null,referenceHz:capture?.referenceHz||Number($('ref').value),distance:Number($('distance').value)||null,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture};if(!r.title)return;if(persist([...records,r])){$('saveStatus').textContent='保存しました。';$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();}};
-// D-002: distinguish backups made on the same day, using the device's local time.
+// P-05 / P-15: do not replace the existing record key or version-1 backup format.
+const recordLockName='whistle-lab-dev-records-write-v1',recordArchiveKey='whistle-lab-dev-recovery-v1';
+let recordBusy=false,recordState=null,draftSaveAttempt=null;
+function recordLockSupported(){return typeof navigator.locks?.request==='function'&&typeof AbortController==='function';}
+function recordObject(v){return v!==null&&typeof v==='object'&&!Array.isArray(v);}
+function positiveRecordNumber(v){return typeof v==='number'&&Number.isFinite(v)&&v>0;}
+function validRecord(r){
+  return recordObject(r)&&typeof r.id==='string'&&!!r.id.trim()&&typeof r.title==='string'&&typeof r.date==='string'&&
+    (r.hz==null||positiveRecordNumber(r.hz))&&
+    (r.referenceHz==null||positiveRecordNumber(r.referenceHz))&&
+    (r.capture==null||recordObject(r.capture)&&Number.isFinite(r.capture.rmsDbfs));
+}
+// Canonical comparison ignores object-key ordering without modifying unknown fields.
+function recordSignature(v){
+  if(Array.isArray(v))return '['+v.map(recordSignature).join(',')+']';
+  if(recordObject(v))return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+recordSignature(v[k])).join(',')+'}';
+  return JSON.stringify(v);
+}
+function inspectRecordRaw(raw){
+  if(raw===null)return {ok:true,raw,records:[],invalid:0,reason:''};
+  let parsed;try{parsed=JSON.parse(raw);}catch{return {ok:false,raw,records:[],invalid:0,reason:'保存データを解析できません。'};}
+  if(!Array.isArray(parsed))return {ok:false,raw,records:[],invalid:0,reason:'保存データの形式が異なります。'};
+  const good=[],seen=new Set();let invalid=0;
+  for(const r of parsed){
+    if(!validRecord(r)||seen.has(r.id)){invalid++;continue;}
+    seen.add(r.id);good.push(r);
+  }
+  return {ok:invalid===0,raw,records:good,invalid,reason:invalid?'異常または重複IDの記録が '+invalid+' 件見つかりました。':''};
+}
+function readRecordState(){
+  try{return inspectRecordRaw(localStorage.getItem(key));}
+  catch{return {ok:false,raw:null,records:[],invalid:0,reason:'ブラウザの保存領域を読み込めません。',unavailable:true};}
+}
+function recordArchiveExists(){try{return localStorage.getItem(recordArchiveKey)!==null;}catch{return false;}}
+function render(){
+  const out=$('entries');out.replaceChildren();$('count').textContent=records.length+'件';
+  if(!records.length){out.textContent=recordState?.ok?'まだ研究記録はありません。':'表示可能な正常記録はありません。';return;}
+  const label=v=>typeof v==='string'?v:'未記録';
+  for(const r of [...records].reverse()){
+    const el=document.createElement('article');el.className='entry';
+    const title=document.createElement('strong');title.textContent=r.title;
+    const meta=document.createElement('div');meta.className='muted';
+    const dt=new Date(r.date),date=Number.isFinite(dt.getTime())?dt.toLocaleString('ja-JP'):'日付不明';
+    meta.textContent=date+' / '+(positiveRecordNumber(r.hz)?r.hz.toFixed(1)+' Hz・'+noteOf(r.hz,positiveRecordNumber(r.referenceHz)?r.referenceHz:440).name:'周波数未記録');
+    const text=document.createElement('p');text.textContent=['下顎：'+label(r.jaw)+' ／ 舌：'+label(r.tongue),positiveRecordNumber(r.distance)?'距離：'+r.distance+' cm':'',r.capture?'測定時入力：'+r.capture.rmsDbfs.toFixed(1)+' dBFS（未校正）':'',typeof r.memo==='string'?r.memo:''].filter(Boolean).join('\n');
+    el.append(title,meta,text);out.append(el);
+  }
+}
+function syncRecordProtection(){
+  const supported=recordLockSupported(),healthy=!!recordState?.ok,protectedMode=!healthy||!supported;
+  const reason=(!healthy?(recordState?.reason||'保存データを確認できません。'):'')+(!supported?' この環境では安全な同時保存制御に対応していないため更新できません。':'');
+  const health=$('dataHealth');health.dataset.protected=protectedMode?'yes':'no';
+  health.textContent=protectedMode?'保存データ：保護モード':recordBusy?'保存処理中…':'保存データ：正常';
+  $('dataProtectionPanel').hidden=!protectedMode;
+  $('dataProtectionReason').textContent=reason+(!healthy?' 表示可能な正常記録：'+records.length+'件。':'');
+  for(const id of ['recordFormHealth','recordsHealth','recordBackupHealth']){
+    $(id).hidden=!protectedMode;$(id).textContent=protectedMode?reason+' 詳細は設定 → データ管理を確認してください。':'';
+  }
+  $('saveRecord').disabled=protectedMode||recordBusy;
+  $('importButton').disabled=protectedMode||recordBusy;
+  $('export').disabled=!healthy||recordBusy;
+  $('exportRaw').hidden=healthy||recordState?.raw===null;
+  $('exportRaw').disabled=recordBusy||healthy||recordState?.raw===null;
+  $('recoverRecords').hidden=healthy||recordState?.raw===null;
+  $('recoverRecords').disabled=recordBusy||healthy||!supported||recordState?.raw===null;
+  $('exportRecoveryArchive').hidden=!recordArchiveExists();
+  $('exportRecoveryArchive').disabled=recordBusy;
+}
+function refreshRecords(){
+  recordState=readRecordState();records=recordState.records;
+  // Presentation failure must not be recorded as storage success or failure.
+  try{render();}catch(e){$('recordsStatus').textContent='記録の表示に失敗しました。元データは変更していません。';}
+  syncRecordProtection();return recordState;
+}
+function requireHealthyRecords(){
+  const state=refreshRecords();if(!state.ok)throw Error('保護モード：元データは変更していません。');
+  return state;
+}
+function writeRecordState(next,expectedRaw){
+  if(localStorage.getItem(key)!==expectedRaw)throw Error('別のタブで記録が変更されました。再度お試しください。');
+  const raw=JSON.stringify(next);
+  try{localStorage.setItem(key,raw);}catch{throw Error('保存できません。保存容量・ブラウザ設定を確認してください。');}
+  if(localStorage.getItem(key)!==raw)throw Error('保存結果を確認できません。記録一覧を確認してください。');
+}
+async function runRecordWrite(task,action){
+  if(recordBusy)return null;
+  if(!recordLockSupported()){refreshRecords();$('saveStatus').textContent='安全な保存制御に非対応のため更新しませんでした。';return null;}
+  recordBusy=true;syncRecordProtection();
+  const controller=new AbortController();let timer=setTimeout(()=>controller.abort(),4000);
+  try{
+    return await navigator.locks.request(recordLockName,{mode:'exclusive',signal:controller.signal},lock=>{
+      clearTimeout(timer);timer=null;
+      if(!lock)throw Error('保存の順番を確保できませんでした。');
+      return task(); // synchronous read/merge/write while the lock is held
+    });
+  }catch(e){
+    const msg=action+'失敗：'+(e?.name==='AbortError'?'保存待ちが長いため中止しました。再度お試しください。':e?.message||'ブラウザの保存機能を確認してください。');
+    $('saveStatus').textContent=msg;if(action==='復旧')$('recoveryStatus').textContent=msg;return null;
+  }finally{
+    if(timer!==null)clearTimeout(timer);recordBusy=false;refreshRecords();
+  }
+}
+function mergeRecordList(base,incoming){
+  const next=[...base],ids=new Map(base.map(r=>[r.id,r]));let added=0,duplicates=0,conflicts=0;
+  for(const r of incoming){
+    if(!validRecord(r))throw Error('記録の形式が違います。');
+    if(ids.has(r.id)){if(recordSignature(ids.get(r.id))===recordSignature(r))duplicates++;else conflicts++;continue;}
+    ids.set(r.id,r);next.push(r);added++;
+  }
+  return {next,added,duplicates,conflicts};
+}
+function draftSnapshot(){
+  return {title:$('title').value,manual:$('manual').value,distance:$('distance').value,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture,ref:$('ref').value};
+}
+refreshRecords();
+window.addEventListener('storage',e=>{if(e.key===key||e.key===recordArchiveKey||e.key===null)refreshRecords();});
+window.addEventListener('focus',refreshRecords);
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)refreshRecords();});
+$('start').onclick=start;$('stop').onclick=stop;
+$('capture').onclick=()=>{if(!active||!current||researchBlocked())return;const nextCapture={...current};if((capture||$('manual').value.trim())&&!window.confirm('未保存の周波数・測定値を新しい測定値に置き換えますか？'))return;capture=nextCapture;$('manual').value=capture.hz.toFixed(1);$('captured').textContent='測定値添付：'+capture.name+' / '+capture.hz.toFixed(1)+' Hz';openChildView('experiment');};
+$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};
+$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(recordBusy)return;
+  const draft=draftSnapshot(),signature=recordSignature(draft);if(!draft.title.trim())return;
+  if(!draftSaveAttempt||draftSaveAttempt.signature!==signature){
+    const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:draft.title.trim(),hz:draft.capture?.hz||Number(draft.manual)||null,referenceHz:draft.capture?.referenceHz||Number(draft.ref),distance:Number(draft.distance)||null,jaw:draft.jaw,tongue:draft.tongue,memo:draft.memo,capture:draft.capture};
+    draftSaveAttempt={signature,r};
+  }
+  const attempt=draftSaveAttempt;
+  const result=await runRecordWrite(()=>{
+    const state=requireHealthyRecords(),merged=mergeRecordList(state.records,[attempt.r]);
+    if(merged.conflicts)throw Error('同一IDの異なる記録を検出しました。既存記録と入力内容を保持しました。');
+    if(merged.added)writeRecordState(merged.next,state.raw);return merged;
+  },'保存');
+  if(!result)return;draftSaveAttempt=null;
+  if(recordSignature(draftSnapshot())===signature){$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();$('saveStatus').textContent='保存しました。';}
+  else $('saveStatus').textContent='保存しました。入力中の新しい内容は保持しました。';
+};
+// D-002 preserved: distinguish backups with identical timestamp.
 let lastBackupStamp='',backupSequence=0;
 function backupFilename(now=new Date()){
   const pad=(n,width=2)=>String(n).padStart(width,'0');
-  const stamp=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'_'+pad(now.getHours())+'-'+pad(now.getMinutes())+'-'+pad(now.getSeconds())+'-'+pad(now.getMilliseconds(),3);
+  const stamp=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'_'+pad(now.getHours())+'-'+pad(now.getMinutes())+'-'+pad(now.getSeconds())+'_'+pad(now.getMilliseconds(),3);
   if(stamp===lastBackupStamp)backupSequence++;else{lastBackupStamp=stamp;backupSequence=0;}
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
-$('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
+function downloadRecordData(data,name,type){
+  const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;
+  try{a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
+}
+$('export').onclick=()=>{
+  if(recordBusy)return;try{const state=requireHealthyRecords();downloadRecordData(JSON.stringify({app:'Whistle Lab DEV',version:1,records:state.records},null,2),backupFilename(),'application/json');$('saveStatus').textContent='バックアップの書き出しを開始しました。';}
+  catch(e){$('saveStatus').textContent='バックアップ失敗：'+e.message;}
+};
+$('importButton').onclick=()=>$('importFile').click();
+$('importFile').onchange=async e=>{
+  try{
+    const file=e.target.files[0];if(!file)return;if(recordBusy)throw Error('別の保存処理が進行中です。完了後に再度お試しください。');
+    const data=JSON.parse(await file.text());
+    if(data?.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(validRecord))throw Error('形式が違います。');
+    const result=await runRecordWrite(()=>{
+      const state=requireHealthyRecords(),merged=mergeRecordList(state.records,data.records);
+      if(merged.added)writeRecordState(merged.next,state.raw);return merged;
+    },'復元');
+    if(!result&&recordBusy)throw Error('別の保存処理が進行中です。完了後に再度お試しください。');
+    if(result)$('saveStatus').textContent='復元しました：'+result.added+'件追加、'+result.duplicates+'件重複、'+result.conflicts+'件競合（既存記録を保持）。';
+  }catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}
+  finally{$('importFile').value='';}
+};
+$('exportRaw').onclick=()=>{
+  const state=refreshRecords();if(recordBusy||state.ok||state.raw===null)return;
+  try{downloadRecordData(state.raw,backupFilename().replace('.json','-protected-raw.txt'),'text/plain;charset=utf-8');$('recoveryStatus').textContent='元データの書き出しを開始しました。';}
+  catch(e){$('recoveryStatus').textContent='書き出し失敗：'+e.message;}
+};
+$('exportRecoveryArchive').onclick=()=>{
+  try{const raw=localStorage.getItem(recordArchiveKey);if(raw===null)return;downloadRecordData(raw,backupFilename().replace('.json','-recovery-archive.json'),'application/json');$('recoveryStatus').textContent='保全済み原本の書き出しを開始しました。';$('dataHealth').textContent='保全済み原本の書き出しを開始しました。';}
+  catch(e){$('dataHealth').textContent='原本書き出し失敗：'+e.message;}
+};
+$('recoverRecords').onclick=async()=>{
+  if(recordBusy)return;
+  const initial=refreshRecords();if(initial.ok||initial.raw===null||!recordLockSupported())return;
+  const question='異常な元データを別領域へ原文のまま保全し、読み取れた正常記録 '+initial.records.length+' 件で復旧します。'+(initial.records.length===0?'正常記録を読み取れないため、新しい記録一覧は空になります。':'')+'\n保全に失敗した場合は元データを変更しません。復旧しますか？';
+  if(!window.confirm(question))return;
+  const result=await runRecordWrite(()=>{
+    const fresh=readRecordState();if(fresh.ok||fresh.raw===null||fresh.raw!==initial.raw)throw Error('元データが変更されました。再確認してください。');
+    const existing=localStorage.getItem(recordArchiveKey);
+    let archive=existing===null?{app:'Whistle Lab DEV Recovery Archive',version:1,originals:[]}:JSON.parse(existing);
+    if(archive?.app!=='Whistle Lab DEV Recovery Archive'||archive.version!==1||!Array.isArray(archive.originals)||!archive.originals.every(x=>recordObject(x)&&typeof x.raw==='string'&&typeof x.savedAt==='string'))throw Error('保全領域に異常があります。既存の原本は変更しません。');
+    if(!archive.originals.some(x=>x.raw===fresh.raw))archive.originals.push({savedAt:new Date().toISOString(),raw:fresh.raw});
+    const preserved=JSON.stringify(archive);
+    try{localStorage.setItem(recordArchiveKey,preserved);}catch{throw Error('元データを保全できません。先に原本を書き出してください。');}
+    if(localStorage.getItem(recordArchiveKey)!==preserved)throw Error('元データの保全を確認できません。');
+    writeRecordState(fresh.records,fresh.raw);return {count:fresh.records.length};
+  },'復旧');
+  if(result){$('saveStatus').textContent='元データを保全し、正常記録 '+result.count+' 件を復旧しました。';$('dataHealth').textContent='保存データ：正常（原本保全済み）';$('recoveryStatus').textContent=$('saveStatus').textContent;}
+};
 window.addEventListener('pagehide',()=>{flushVolumeProfiles();void stopAllAudio();});$('duplexMode').addEventListener('change',setDuplexMode);$('aecMode').addEventListener('change',selectAecMode);
 // A reported route change is a conservative stop, not a guess about which device is selected.
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(active||audioOutputBusy()){void stopAllAudio('音声機器の変更を検知したため停止しました。再開始してください。');}});

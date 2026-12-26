@@ -113,7 +113,7 @@ function syncReferenceControls(){
   $('referenceCustomField').hidden=!customDuration;
   $('referenceDuration').disabled=locked;
   $('referenceCustomSeconds').disabled=locked||!customDuration;
-  $('referenceVolume').disabled=locked;
+  $('referenceVolume').disabled=held||audioUnavailable()||Boolean(job&&(!job.started||job.finishing||job.alternate));
   const volume=Number($('referenceVolume').value);
   setText('referenceVolumeValue',volume+'%'+(volume===0?'（無音）':''));
   $('referencePlay').disabled=!canStartOutput()||!targetFrequency()||referenceDurationSeconds()===undefined;
@@ -176,14 +176,55 @@ function applyVolumeProfiles(){
   $('referenceVolume').value=String(volumeProfiles[profileKey('Ref')]);
   $('metroVolume').value=String(volumeProfiles[profileKey('Metro')]);
 }
-function saveVolume(kind,id){
-  const el=$(id),k=profileKey(kind),v=Number(el.value);
-  if(el.disabled||!validVolume(v)){el.value=String(volumeProfiles[k]);return;}
-  volumeProfiles[k]=v;
-  try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:2,volumes:volumeProfiles}));volumeStorageStatus='音量設定を保存しました。';}
+// S2-V2: per-output master gain, independent of tone/beat envelopes. Ramp only the bus, never the audio clock.
+const LIVE_VOLUME_RAMP=.03;
+function initVolumeBus(job,level){
+  const bus=job.volumeBus=job.audio.createGain(),t=job.audio.currentTime;
+  bus.gain.setValueAtTime(level,t);job.volumeRamp={from:level,to:level,start:t,end:t};
+  bus.connect(job.audio.destination);
+}
+function rampVolumeBus(job,level){
+  if(!job?.volumeBus||job.finishing||!Number.isFinite(level)||level<0||level>.8)throw Error('音量変更できません。');
+  const t=job.audio.currentTime,r=job.volumeRamp;
+  const from=t>=r.end?r.to:r.from+(r.to-r.from)*Math.max(0,Math.min(1,(t-r.start)/(r.end-r.start)));
+  const param=job.volumeBus.gain;
+  // Re-anchor to the previous ramp's value at current audio time, including rapid slider gestures.
+  param.cancelScheduledValues(t);param.setValueAtTime(from,t);param.linearRampToValueAtTime(level,t+LIVE_VOLUME_RAMP);
+  job.volumeRamp={from,to:level,start:t,end:t+LIVE_VOLUME_RAMP};
+}
+let volumeSaveTimer=null,volumeDirty=false;
+function flushVolumeProfiles(){
+  if(volumeSaveTimer!==null){clearTimeout(volumeSaveTimer);volumeSaveTimer=null;}
+  if(!volumeDirty)return;
+  try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:2,volumes:volumeProfiles}));volumeDirty=false;volumeStorageStatus='音量設定を保存しました。';}
   catch{volumeStorageStatus='音量設定を保存できません。今回の調整はページ内でのみ有効です。';}
   setText('volumeStorageStatus',volumeStorageStatus);
 }
+function saveVolume(kind,id){
+  const el=$(id),k=profileKey(kind),v=Number(el.value),job=kind==='Ref'?referencePlayback:metroAudioJob;
+  if(el.disabled||!validVolume(v)){el.value=String(volumeProfiles[k]);return;}
+  if(job){
+    try{
+      if(kind==='Ref'){
+        if(!job.started||job.alternate||job.finishing)throw Error('基準音の音量を変更できません。');
+        const level=outputLevelFromPercent(v);rampVolumeBus(job,level);job.level=level;renderReferencePlaying(job);
+      }else{
+        if(metro.phase!=='running'||job.finishing)throw Error('クリックの音量を変更できません。');
+        rampVolumeBus(job,metroVolumeLevel(v));job.config.volume=v;
+        setText('metroStatus',v===0?'音声メトロノーム動作中（無音設定）。':'音声メトロノーム動作中。');
+      }
+    }catch(e){
+      el.value=String(volumeProfiles[k]);
+      if(kind==='Ref')void finishReferenceTone(job,'音量変更エラー：'+e.message);
+      else void metroStop('音量変更エラー：'+e.message);
+      return;
+    }
+  }
+  volumeProfiles[k]=v;volumeDirty=true;volumeStorageStatus='音量設定の保存待ち。';setText('volumeStorageStatus',volumeStorageStatus);
+  if(volumeSaveTimer!==null)clearTimeout(volumeSaveTimer);
+  volumeSaveTimer=setTimeout(flushVolumeProfiles,150);
+}
+
 function aecSupport(){try{const v=navigator.mediaDevices?.getSupportedConstraints?.();return v&&typeof v==='object'?v.echoCancellation===true:null;}catch{return null;}}
 function aecActual(job=micJob){return job?.aecActual??null;}
 function aecText(v){return v===true?'ON':v===false?'OFF':v==='all'?'全再生音モード':v==='remote-only'?'リモート音のみ':v==null?'未確認':'不明';}
@@ -210,7 +251,7 @@ function syncAecUi(){
 }
 function selectAecMode(){
   if(!duplexEnabled||audioSettingsLocked()){$('aecMode').checked=aecSelected;return;}
-  aecSelected=$('aecMode').checked;applyVolumeProfiles();metroRenderConfig();syncReferenceControls();describeReferenceAvailability();
+  flushVolumeProfiles();aecSelected=$('aecMode').checked;applyVolumeProfiles();metroRenderConfig();syncReferenceControls();describeReferenceAvailability();
 }
 loadVolumeProfiles();applyVolumeProfiles();
 function audioUnavailable(){return audioClosing||audioFault;}
@@ -236,7 +277,7 @@ function syncAudioUi(){
 }
 function setDuplexMode(){
   if($('duplexMode').disabled){$('duplexMode').checked=duplexEnabled;return;}
-  duplexEnabled=$('duplexMode').checked;if(!duplexEnabled){aecSelected=false;applyVolumeProfiles();metroRenderConfig();}syncReferenceControls();describeReferenceAvailability();
+  flushVolumeProfiles();duplexEnabled=$('duplexMode').checked;if(!duplexEnabled){aecSelected=false;applyVolumeProfiles();metroRenderConfig();}syncReferenceControls();describeReferenceAvailability();
 }
 function audioTimeout(p,ms=5000){
   let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声起動がタイムアウトしました。')),ms);})]).finally(()=>clearTimeout(timer));
@@ -294,9 +335,9 @@ function referenceWave(hz,duration=1,level=.05,loop=false){
 }
 async function finishReferenceTone(job,message){
   if(referencePlayback!==job||job.finishing)return;
-  job.finishing=true;syncReferenceControls();setText('referenceRemaining','終了処理中');
+  job.finishing=true;flushVolumeProfiles();syncReferenceControls();setText('referenceRemaining','終了処理中');
   try{job.osc?.stop();}catch{}
-  try{job.osc?.disconnect();job.gain?.disconnect();}catch{}
+  try{job.osc?.disconnect();job.gain?.disconnect();job.volumeBus?.disconnect();}catch{}
   try{
     if(job.media){
       job.media.onended=null;job.media.onerror=null;
@@ -312,11 +353,11 @@ async function finishReferenceTone(job,message){
   referencePlayback=null;markOutputEnd();
   syncReferenceControls();setText('referenceRemaining','—');setText('referenceStatus',message);
 }
+function renderReferencePlaying(job){setText('referenceStatus',job.hz.toFixed(2)+' Hzを再生中'+(job.alternate?'（別方式）':'')+(job.level===0?'（無音設定）':'。'));}
 function referenceStarted(job,hz,alternate){
   if(referencePlayback!==job||job.finishing)return;
   job.started=true;
-  syncAudioUi();
-  setText('referenceStatus',hz.toFixed(2)+' Hzを再生中'+(alternate?'（別方式）':'')+(job.level===0?'（無音設定）':'。'));
+  syncReferenceControls();renderReferencePlaying(job);
   if(job.duration===null){setText('referenceRemaining','連続再生中');return;}
   // Read the real playback clock; no decrement based on timer tick counts.
   const update=()=>{
@@ -333,7 +374,7 @@ function referenceStarted(job,hz,alternate){
 async function playReferenceTone(alternate=false){
   const hz=targetFrequency(),duration=referenceDurationSeconds(),level=referenceVolumeLevel();
   if(!hz||duration===undefined||!canStartOutput(alternate))return;
-  const job={audio:null,osc:null,gain:null,media:null,url:null,finishing:false,started:false,duration,level,startTime:0,alternate};
+  const job={audio:null,osc:null,gain:null,volumeBus:null,volumeRamp:null,media:null,url:null,finishing:false,started:false,duration,level,hz,startTime:0,alternate};
   referencePlayback=job;if(active&&!held){clearDetection();breakRun();renderSessionStats();}
   syncReferenceControls();setText('referenceRemaining','準備中');setText('referenceStatus','基準音を準備しています。');
   // Bound a stalled resume/play; do not report an inaudible output as proven audible.
@@ -359,9 +400,10 @@ async function playReferenceTone(alternate=false){
     if(hz>=job.audio.sampleRate/2)throw Error('この端末の再生可能範囲を超えています。');
     const osc=job.osc=job.audio.createOscillator(),gain=job.gain=job.audio.createGain(),t=job.audio.currentTime;
     osc.type='sine';osc.frequency.setValueAtTime(hz,t);
-    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(job.level,t+.03);
-    if(job.duration!==null){gain.gain.setValueAtTime(job.level,t+job.duration-.06);gain.gain.linearRampToValueAtTime(0,t+job.duration);}
-    osc.connect(gain);gain.connect(job.audio.destination);
+    initVolumeBus(job,job.level);
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(1,t+.03);
+    if(job.duration!==null){gain.gain.setValueAtTime(1,t+job.duration-.06);gain.gain.linearRampToValueAtTime(0,t+job.duration);}
+    osc.connect(gain);gain.connect(job.volumeBus);
     osc.onended=()=>finishReferenceTone(job,'基準音の再生が終了しました。無音の場合は別方式を試してください。');
     job.startTime=t;osc.start(t);if(job.duration!==null)osc.stop(t+job.duration);
     referenceStarted(job,hz,false);
@@ -1018,7 +1060,7 @@ function backupFilename(now=new Date()){
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
-window.addEventListener('pagehide',()=>void stopAllAudio());$('duplexMode').addEventListener('change',setDuplexMode);$('aecMode').addEventListener('change',selectAecMode);
+window.addEventListener('pagehide',()=>{flushVolumeProfiles();void stopAllAudio();});$('duplexMode').addEventListener('change',setDuplexMode);$('aecMode').addEventListener('change',selectAecMode);
 // A reported route change is a conservative stop, not a guess about which device is selected.
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(active||audioOutputBusy()){void stopAllAudio('音声機器の変更を検知したため停止しました。再開始してください。');}});
 
@@ -1214,7 +1256,8 @@ function metroRead(){
 function metroAudioBlocked(){return !canStartOutput();}
 function metroSyncControls(){
   const busy=metro.phase!=='idle',cfg=metroRead(),visual=$('metroSound').value==='visual';
-  for(const id of ['metroBpm','metroSlider','metroMinus1','metroMinus5','metroPlus1','metroPlus5','metroTap','metroBeats','metroUnit','metroSub','metroSound','metroVolume'])practiceDisabled(id,busy);
+  for(const id of ['metroBpm','metroSlider','metroMinus1','metroMinus5','metroPlus1','metroPlus5','metroTap','metroBeats','metroUnit','metroSub','metroSound'])practiceDisabled(id,busy);
+  practiceDisabled('metroVolume',audioUnavailable()||busy&&(!metroAudioJob||metro.phase!=='running'||metroAudioJob.finishing));
   for(let i=1;i<=12;i++)practiceDisabled('metroBeat'+i,busy);
   practiceDisabled('metroStart',busy||!cfg||rhythmBusy()||(!visual&&metroAudioBlocked()));
   rhythmSyncControls();
@@ -1275,9 +1318,9 @@ function metroPulse(elapsed){
 }
 function metroClick(job,index,time){
   const cfg=job.config,beat=Math.floor(index/cfg.sub)%cfg.beats,part=index%cfg.sub,accent=cfg.accents[beat];
-  if(!accent||cfg.volume===0)return;
+  if(!accent)return; // Keep muted clicks scheduled so restoring volume does not reset beat phase.
   const strong=part===0&&accent===2;
-  const gainLevel=metroVolumeLevel(cfg.volume)*(strong?1:part===0?.65:.4);
+  const gainLevel=strong?1:part===0?.65:.4;
   const audio=job.audio,osc=audio.createOscillator(),gain=audio.createGain(),duration=cfg.sound==='wood'?.027:cfg.sound==='beep'?.038:.025;
   const node={osc,gain};job.nodes.add(node);
   osc.type=cfg.sound==='wood'?'triangle':'sine';
@@ -1285,7 +1328,7 @@ function metroClick(job,index,time){
   osc.frequency.setValueAtTime(freq,time);
   gain.gain.setValueAtTime(0,time);gain.gain.linearRampToValueAtTime(gainLevel,time+.002);
   gain.gain.linearRampToValueAtTime(0,time+duration);
-  osc.connect(gain);gain.connect(audio.destination);
+  osc.connect(gain);gain.connect(job.volumeBus);
   osc.onended=()=>{job.nodes.delete(node);try{osc.disconnect();gain.disconnect();}catch{}};
   osc.start(time);osc.stop(time+duration);
 }
@@ -1315,7 +1358,7 @@ async function metroStart(){
     metro.phase='running';metro.origin=Date.now();metroSyncControls();renderPracticeMini();
     setText('metroStatus','視覚メトロノーム動作中。');metroVisualTick(metro.token);return;
   }
-  const job={audio:null,origin:0,next:0,config:cfg,nodes:new Set(),finishing:false};
+  const job={audio:null,volumeBus:null,volumeRamp:null,origin:0,next:0,config:cfg,nodes:new Set(),finishing:false};
   metroAudioJob=job;metro.phase='starting';if(active&&!held){clearDetection();breakRun();renderSessionStats();}syncReferenceControls();describeReferenceAvailability();
   metroRenderBeat(-1);renderPracticeMini();setText('metroStatus','音声クリックを準備しています。');
   setTimeout(()=>{if(metroAudioJob===job&&metro.phase==='starting')void metroStop('音声出力の準備がタイムアウトしました。');},5000);
@@ -1323,17 +1366,17 @@ async function metroStart(){
     const group=acquireAudio(job,'metro');job.audio=group.c;await group.ready;
     if(metroAudioJob!==job||job.finishing)return;
     if(job.audio.state!=='running')throw Error('音声出力を開始できません。');
-    job.origin=job.audio.currentTime+.06;metro.phase='running';
-    metroSyncControls();setText('metroStatus','音声メトロノーム動作中。');metroPump(job);
+    initVolumeBus(job,metroVolumeLevel(job.config.volume));job.origin=job.audio.currentTime+.06;metro.phase='running';
+    metroSyncControls();setText('metroStatus',cfg.volume===0?'音声メトロノーム動作中（無音設定）。':'音声メトロノーム動作中。');metroPump(job);
   }catch(e){if(metroAudioJob===job&&!job.finishing)await metroStop('開始できません：'+e.message);}
 }
 async function metroStop(message='停止しました。'){
   if(metro.phase==='idle'||metro.phase==='stopping')return;
-  metro.token++;const job=metroAudioJob;metro.phase='stopping';metroSyncControls();
+  metro.token++;const job=metroAudioJob;metro.phase='stopping';flushVolumeProfiles();metroSyncControls();
   if(job){
     job.finishing=true;
     for(const node of job.nodes){try{node.osc.onended=null;node.osc.stop();}catch{}try{node.osc.disconnect();node.gain.disconnect();}catch{}}
-    job.nodes.clear();
+    job.nodes.clear();try{job.volumeBus?.disconnect();}catch{}
     await releaseAudio(job);if(metroAudioJob!==job)return;metroAudioJob=null;markOutputEnd();
   }
   metro.phase='idle';metro.index=-2;metroRenderBeat(-1);metroPulse(-1);syncReferenceControls();describeReferenceAvailability();renderPracticeMini();
@@ -1346,11 +1389,11 @@ $('metroBpm').addEventListener('input',()=>{const cfg=metroRead();if(cfg)$('metr
 $('metroSlider').addEventListener('input',()=>metroSetBpm(Number($('metroSlider').value)));
 $('metroTap').addEventListener('click',metroTap);
 for(const id of ['metroBeats','metroUnit','metroSub','metroSound'])$(id).addEventListener('change',metroRenderConfig);
-$('metroVolume').addEventListener('input',()=>{saveVolume('Metro','metroVolume');metroRenderConfig();});
+$('metroVolume').addEventListener('input',()=>{saveVolume('Metro','metroVolume');metroRenderConfig();});$('metroVolume').addEventListener('change',flushVolumeProfiles);
 for(let i=1;i<=12;i++)$('metroBeat'+i).addEventListener('click',()=>{if(metro.phase==='idle'){metro.accents[i-1]=(metro.accents[i-1]+2)%3;metroRenderConfig();}});
 $('metroStart').addEventListener('click',metroStart);
 $('metroStop').addEventListener('click',()=>metroStop());
-document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)return;if(duplexEnabled)void stopAllAudio();else{if(rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');if(metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');}});
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)return;flushVolumeProfiles();if(duplexEnabled)void stopAllAudio();else{if(rhythmBusy())void rhythmFinish('画面を離れたため練習を終了しました。');if(metroAudioJob)void metroStop('画面を離れたため音声クリックを停止しました。');}});
 metroRenderConfig();
 
 // R-2: silent visual timing tool. A separate short waveform reader uses the
@@ -1690,7 +1733,7 @@ $('targetTolerance').addEventListener('change',()=>refreshTargetSettings(false))
 $('tunerResponse').addEventListener('change',()=>refreshTargetSettings(true));
 $('referenceDuration').addEventListener('change',()=>{syncReferenceControls();describeReferenceAvailability();});
 $('referenceCustomSeconds').addEventListener('input',()=>{syncReferenceControls();describeReferenceAvailability();});
-$('referenceVolume').addEventListener('input',()=>{saveVolume('Ref','referenceVolume');syncReferenceControls();describeReferenceAvailability();});
+$('referenceVolume').addEventListener('input',()=>{saveVolume('Ref','referenceVolume');syncReferenceControls();describeReferenceAvailability();});$('referenceVolume').addEventListener('change',flushVolumeProfiles);
 $('referencePlay').addEventListener('click',()=>playReferenceTone(false));
 $('referenceAlternate').addEventListener('click',()=>playReferenceTone(true));
 $('referenceStop').addEventListener('click',()=>{if(referencePlayback)return finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');});

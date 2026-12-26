@@ -137,6 +137,61 @@ function setAudioSessionType(type){
 let duplexEnabled=false,micJob=null,sharedAudio=null,audioClosing=false,audioFault=false,audioGeneration=0,outputTailUntil=0;
 function audioOutputBusy(){return !!(referencePlayback||metroAudioJob);}
 function outputContaminated(){return audioOutputBusy()||performance.now()<outputTailUntil;}
+// R-05-01 S2: selected/requested/actual AEC are deliberately separate; profile follows selection, never reported actual.
+let aecSelected=false;
+const audioVolumeKey='whistle-lab-dev-audio-volumes-v1';
+const volumeDefaults={offRef:100,offMetro:60,onRef:25,onMetro:30};
+let volumeProfiles={...volumeDefaults},volumeStorageStatus='音量設定はこのブラウザに自動保存します。';
+function validVolume(v){return typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=100;}
+function loadVolumeProfiles(){
+  try{const raw=localStorage.getItem(audioVolumeKey);if(raw===null)return;
+    const saved=JSON.parse(raw);if(!saved||saved.version!==1||!saved.volumes||typeof saved.volumes!=='object')throw Error('形式不一致');
+    let partial=false;for(const k of Object.keys(volumeDefaults)){if(validVolume(saved.volumes[k]))volumeProfiles[k]=saved.volumes[k];else partial=true;}
+    if(partial)volumeStorageStatus='一部の音量設定を読み込めないため、その項目だけ初期値を使用しています。';
+  }catch{volumeStorageStatus='音量設定を読み込めません。初期値を使用しています。';}
+}
+function profileKey(kind){return (aecSelected?'on':'off')+kind;}
+function applyVolumeProfiles(){
+  $('referenceVolume').value=String(volumeProfiles[profileKey('Ref')]);
+  $('metroVolume').value=String(volumeProfiles[profileKey('Metro')]);
+}
+function saveVolume(kind,id){
+  const el=$(id),k=profileKey(kind),v=Number(el.value);
+  if(el.disabled||!validVolume(v)){el.value=String(volumeProfiles[k]);return;}
+  volumeProfiles[k]=v;
+  try{localStorage.setItem(audioVolumeKey,JSON.stringify({version:1,volumes:volumeProfiles}));volumeStorageStatus='音量設定を保存しました。';}
+  catch{volumeStorageStatus='音量設定を保存できません。今回の調整はページ内でのみ有効です。';}
+  setText('volumeStorageStatus',volumeStorageStatus);
+}
+function aecSupport(){try{const v=navigator.mediaDevices?.getSupportedConstraints?.();return v&&typeof v==='object'?v.echoCancellation===true:null;}catch{return null;}}
+function aecActual(job=micJob){return job?.aecActual??null;}
+function aecText(v){return v===true?'ON':v===false?'OFF':v==='all'?'全再生音モード':v==='remote-only'?'リモート音のみ':v==null?'未確認':'不明';}
+function aecStatus(){
+  if(!micJob)return 'マイク停止中';
+  if(!micJob.stream||!active)return '取得待ち';
+  const actual=aecActual(),requested=micJob.aecRequested;
+  if(actual===requested)return '設定一致';
+  if(requested&&actual==='all')return '全再生音モード（効果は未確認）';
+  if(requested&&actual==='remote-only')return 'アプリ再生音の除去は未確認';
+  if(actual===null)return aecSupport()===false?'非対応・適用未確認':'適用未確認';
+  return '設定不一致';
+}
+function researchBlocked(){const actual=aecActual();return outputContaminated()||!!micJob&&(micJob.aecRequested===true||actual===true||typeof actual==='string');}
+function audioSettingsLocked(){return !!(micJob||referencePlayback||metroAudioJob||sharedAudio||audioClosing||audioFault||rhythmBusy());}
+function syncAecUi(){
+  $('aecMode').checked=aecSelected;$('aecMode').disabled=!duplexEnabled||audioSettingsLocked();
+  const supported=aecSupport();
+  setText('aecSupport','対応状況：'+(supported===true?'対応':supported===false?'非対応':'未確認'));
+  setText('aecStatus','選択：'+aecText(aecSelected)+' / 要求：'+aecText(micJob?.aecRequested)+' / 実際：'+aecText(aecActual())+'（'+aecStatus()+'）');
+  setText('volumeStorageStatus',volumeStorageStatus);
+  const label='AEC '+(aecSelected?'ON':'OFF')+'用';
+  setText('referenceProfile',label);setText('metroProfile',label);
+}
+function selectAecMode(){
+  if(!duplexEnabled||audioSettingsLocked()){$('aecMode').checked=aecSelected;return;}
+  aecSelected=$('aecMode').checked;applyVolumeProfiles();metroRenderConfig();syncReferenceControls();describeReferenceAvailability();
+}
+loadVolumeProfiles();applyVolumeProfiles();
 function audioUnavailable(){return audioClosing||audioFault;}
 function canStartMic(internalRhythm=false){
   return !micJob&&!audioUnavailable()&&!document.hidden&&(!rhythmBusy()||internalRhythm)&&
@@ -147,19 +202,20 @@ function canStartOutput(alternate=false){
     (!micJob||(duplexEnabled&&!alternate&&!micJob.stopping));
 }
 function syncAudioUi(){
-  const locked=!!(micJob||referencePlayback||metroAudioJob||sharedAudio||audioClosing||audioFault||rhythmBusy());
+  const locked=audioSettingsLocked();
   $('duplexMode').checked=duplexEnabled;$('duplexMode').disabled=locked;
   setControlDisabled('start',!canStartMic());setControlDisabled('stop',!micJob||micJob.stopping);
   setText('state',micJob?(micJob.stopping?'終了処理中':active?(held?'ホールド中':'測定中'):'起動中'):'停止中');
-  const warning=!!micJob&&outputContaminated()||duplexEnabled&&audioOutputBusy();
-  const message=audioFault?'音声終了エラー：ページを開き直してください。':warning?'再生音混入の可能性：研究集計・測定値添付・雑音測定を一時停止。':duplexEnabled?'同時使用 ON（練習用・AECは次段階）':'同時使用 OFF（従来の測定）';
+  const warning=!!micJob&&researchBlocked()||duplexEnabled&&audioOutputBusy();
+  const message=audioFault?'音声終了エラー：ページを開き直してください。':warning?'再生音またはAEC処理の影響：研究集計・測定値添付・雑音測定を一時停止。':duplexEnabled?'同時使用 ON（練習用・AEC '+(aecSelected?'ON':'OFF')+'）':'同時使用 OFF（従来の測定）';
+  syncAecUi();
   for(const id of ['duplexHint','duplexMeasureHint','duplexAnalysisHint'])setText(id,message);
-  $('noiseStart').disabled=!active||held||outputContaminated();
+  $('noiseStart').disabled=!active||held||researchBlocked();
   if(warning){setControlDisabled('capture',true);setControlDisabled('hold',true);}
 }
 function setDuplexMode(){
   if($('duplexMode').disabled){$('duplexMode').checked=duplexEnabled;return;}
-  duplexEnabled=$('duplexMode').checked;syncReferenceControls();describeReferenceAvailability();
+  duplexEnabled=$('duplexMode').checked;if(!duplexEnabled){aecSelected=false;applyVolumeProfiles();metroRenderConfig();}syncReferenceControls();describeReferenceAvailability();
 }
 function audioTimeout(p,ms=5000){
   let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声起動がタイムアウトしました。')),ms);})]).finally(()=>clearTimeout(timer));
@@ -410,7 +466,7 @@ function cancelNoise(message){
   setText('noiseStatus',message);syncReferenceControls();describeReferenceAvailability();
 }
 function toggleNoise(){
-  if(!active||!ctx||!an||held||outputContaminated())return;
+  if(!active||!ctx||!an||held||researchBlocked())return;
   if(noiseTrial){cancelNoise(ambientProfile?'環境雑音の再測定を中止しました。前回の測定値を使用します。':'環境雑音測定を中止しました。');return;}
   noiseTrial=makeNoiseTrial(ctx.sampleRate,an.fftSize);
   clearDetection();
@@ -531,7 +587,7 @@ function resetSessionMetric(id){
 }
 for(const id of Object.keys(metricResetLabels))$('reset'+id).addEventListener('click',()=>resetSessionMetric(id));
 function setHold(value){
-  if(value&&(!active||!current||noiseTrial||outputContaminated()))return;
+  if(value&&(!active||!current||noiseTrial||researchBlocked()))return;
   if(held===value)return;
   held=value;
   setText('hold',held?'ホールド解除':'測定値ホールド');
@@ -539,7 +595,7 @@ function setHold(value){
   $('analysisHold').setAttribute('aria-pressed',String(held));
   setText('holdStatus',held?'ホールド中：表示・集計を一時停止しています。マイクは動作中です。':'測定値ホールドで表示・集計を固定できます。');
   $('sensitivity').disabled=held;$('ref').disabled=held;$('range').disabled=held;
-  $('noiseStart').disabled=!active||held||outputContaminated();
+  $('noiseStart').disabled=!active||held||researchBlocked();
   $('noiseReset').disabled=!active||held||!ambientProfile;
   setText('state',held?'ホールド中':active?'測定中':'停止中');
   if(!held){clearDetection();setText('level','—');}
@@ -841,13 +897,13 @@ function redrawAnalysis(){
 }
 async function start(internalRhythm=false){
   if(!canStartMic(internalRhythm===true))return;
-  const job={rhythm:internalRhythm===true,stream:null,stopping:false};micJob=job;syncReferenceControls();describeReferenceAvailability();
+  const job={rhythm:internalRhythm===true,stream:null,stopping:false,aecRequested:duplexEnabled&&aecSelected&&internalRhythm!==true,aecActual:null};micJob=job;syncReferenceControls();describeReferenceAvailability();
   setText('state','起動中');showStatus('マイクの起動・許可を待っています。');
   try{
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('マイク利用にはHTTPSのWebページが必要です。');
     const group=acquireAudio(job,'mic'),c=group.c;await group.ready;
     if(micJob!==job||job.stopping)return;
-    const received=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
+    const received=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:job.aecRequested,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
     if(micJob!==job||job.stopping||document.hidden){received.getTracks().forEach(t=>t.stop());if(micJob===job)await stop();return;}
     job.stream=received;stream=received;ctx=c;
     if(c.state!=='running')await audioTimeout(c.resume());
@@ -859,8 +915,10 @@ async function start(internalRhythm=false){
     const bins=new Float32Array(an.frequencyBinCount),wave=new Float32Array(an.fftSize);
     lo=Infinity;hi=0;lastPaint=0;resetAnalysis();clearDetection();
     setText('min','—');setText('max','—');
-    active=true;resetNoiseUi();syncReferenceControls();describeReferenceAvailability();
     let actual={};try{actual=stream.getAudioTracks()[0].getSettings?.()||{};}catch{}
+    job.aecActual=actual.echoCancellation??null;
+    if(job.rhythm&&(job.aecActual===true||typeof job.aecActual==='string'))throw Error('AECが有効なためリズム測定を開始できません。');
+    active=true;resetNoiseUi();syncReferenceControls();describeReferenceAvailability();
     setText('config',`サンプルレート ${ctx.sampleRate} Hz / FFT ${an.fftSize} / AGC: ${actual.autoGainControl??'不明'} / 雑音抑制: ${actual.noiseSuppression??'不明'} / エコー除去: ${actual.echoCancellation??'不明'}`);
     showStatus('音を入力してください。');
     function tick(t){
@@ -890,7 +948,7 @@ async function start(internalRhythm=false){
       setText('freq',p.hz.toFixed(1)+' Hz');
       setText('cent',(note.cents>=0?'+':'')+note.cents.toFixed(1)+' cent');
       updateTunerDisplay();
-      const mixed=outputContaminated();setControlDisabled('capture',mixed);
+      const mixed=researchBlocked();setControlDisabled('capture',mixed);
       stable=previous&&Math.abs(1200*Math.log2(p.hz/previous))<35?stable+1:1;
       previous=p.hz;
       const quality=detectionConfidence(p,stable,sensitivity);
@@ -928,7 +986,7 @@ async function stop(){
 function render(){const out=$('entries');out.replaceChildren();$('count').textContent=records.length+'件';if(!records.length){out.textContent='まだ研究記録はありません。';return;}for(const r of [...records].reverse()){const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=r.title;const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(r.date).toLocaleString('ja-JP')+' / '+(r.hz?`${r.hz.toFixed(1)} Hz・${noteOf(r.hz,r.referenceHz||440).name}`:'周波数未記録');const text=document.createElement('p');text.textContent=[`下顎：${r.jaw} ／ 舌：${r.tongue}`,r.distance?`距離：${r.distance} cm`:'',r.capture?`測定時入力：${r.capture.rmsDbfs.toFixed(1)} dBFS（未校正）`:'',r.memo].filter(Boolean).join('\n');el.append(title,meta,text);out.append(el);}}
 function persist(next){try{localStorage.setItem(key,JSON.stringify(next));records=next;render();return true;}catch(e){$('saveStatus').textContent='保存失敗：空き容量やブラウザ設定を確認してください。';return false;}}
 try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))records=v;}catch{$('saveStatus').textContent='既存記録を読み込めませんでした。';}render();
-$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!current||outputContaminated())return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
+$('start').onclick=start;$('stop').onclick=stop;$('capture').onclick=()=>{if(!active||!current||researchBlocked())return;capture={...current};$('manual').value=capture.hz.toFixed(1);$('captured').textContent=`測定値添付：${capture.name} / ${capture.hz.toFixed(1)} Hz`;};$('clearCapture').onclick=()=>{capture=null;$('captured').textContent='マイク測定値の添付なし';};$('manual').addEventListener('input',()=>{if(capture){capture=null;$('captured').textContent='手動編集のため測定値の添付を解除しました。';}});
 $('form').onsubmit=e=>{e.preventDefault();const r={id:crypto.randomUUID?.()||Date.now()+'-'+Math.random(),date:new Date().toISOString(),title:$('title').value.trim(),hz:capture?.hz||Number($('manual').value)||null,referenceHz:capture?.referenceHz||Number($('ref').value),distance:Number($('distance').value)||null,jaw:$('jaw').value,tongue:$('tongue').value,memo:$('memo').value,capture};if(!r.title)return;if(persist([...records,r])){$('saveStatus').textContent='保存しました。';$('title').value='';$('manual').value='';$('memo').value='';$('clearCapture').click();}};
 // D-002: distinguish backups made on the same day, using the device's local time.
 let lastBackupStamp='',backupSequence=0;
@@ -939,7 +997,9 @@ function backupFilename(now=new Date()){
   return 'whistle-lab-dev-'+stamp+(backupSequence?'-'+backupSequence:'')+'.json';
 }
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({app:'Whistle Lab DEV',version:1,records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=backupFilename();a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.app!=='Whistle Lab DEV'||data.version!==1||!Array.isArray(data.records)||!data.records.every(r=>r&&typeof r.id==='string'&&typeof r.title==='string'&&typeof r.date==='string'&&(r.hz===null||Number.isFinite(r.hz)&&r.hz>0)&&(!r.capture||Number.isFinite(r.capture.rmsDbfs))))throw Error('形式が違います。');const seen=new Set(records.map(r=>r.id)),next=[...records];for(const r of data.records){if(!seen.has(r.id)){next.push(r);seen.add(r.id);}}if(persist(next))$('saveStatus').textContent='復元しました。既存の記録は保持されています。';}catch(e){$('saveStatus').textContent='復元失敗：'+e.message;}finally{$('importFile').value='';}};
-window.addEventListener('pagehide',()=>void stopAllAudio());$('duplexMode').addEventListener('change',setDuplexMode);
+window.addEventListener('pagehide',()=>void stopAllAudio());$('duplexMode').addEventListener('change',setDuplexMode);$('aecMode').addEventListener('change',selectAecMode);
+// A reported route change is a conservative stop, not a guess about which device is selected.
+navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(active||audioOutputBusy()){void stopAllAudio('音声機器の変更を検知したため停止しました。再開始してください。');}});
 
 // Sensitivity and ambient calibration are session settings, not research storage.
 $('sensitivity').addEventListener('input',()=>{
@@ -1264,7 +1324,8 @@ for(const [id,delta] of [['metroMinus5',-5],['metroMinus1',-1],['metroPlus1',1],
 $('metroBpm').addEventListener('input',()=>{const cfg=metroRead();if(cfg)$('metroSlider').value=String(cfg.bpm);metroRenderConfig();});
 $('metroSlider').addEventListener('input',()=>metroSetBpm(Number($('metroSlider').value)));
 $('metroTap').addEventListener('click',metroTap);
-for(const id of ['metroBeats','metroUnit','metroSub','metroSound','metroVolume'])$(id).addEventListener(id==='metroVolume'?'input':'change',metroRenderConfig);
+for(const id of ['metroBeats','metroUnit','metroSub','metroSound'])$(id).addEventListener('change',metroRenderConfig);
+$('metroVolume').addEventListener('input',()=>{saveVolume('Metro','metroVolume');metroRenderConfig();});
 for(let i=1;i<=12;i++)$('metroBeat'+i).addEventListener('click',()=>{if(metro.phase==='idle'){metro.accents[i-1]=(metro.accents[i-1]+2)%3;metroRenderConfig();}});
 $('metroStart').addEventListener('click',metroStart);
 $('metroStop').addEventListener('click',()=>metroStop());
@@ -1282,7 +1343,7 @@ function rhythmConfig(){
 }
 function rhythmNewStats(){return {next:0,targets:0,hits:0,misses:0,early:0,late:0,extras:0,count:0,sum:0,max:0,matched:0,pending:new Map(),history:[],last:null};}
 function rhythmBusy(){return ['starting','running','stopping'].includes(rhythm.phase);}
-function rhythmBlocked(){return Boolean(micJob||audioUnavailable()||referencePlayback||metroAudioJob||metro.phase!=='idle');}
+function rhythmBlocked(){return Boolean(aecSelected||micJob||audioUnavailable()||referencePlayback||metroAudioJob||metro.phase!=='idle');}
 function rhythmSyncControls(){
   const busy=rhythmBusy(),cfg=rhythmConfig();
   for(const id of ['rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance','rhythmSensitivity'])practiceDisabled(id,busy);
@@ -1291,7 +1352,7 @@ function rhythmSyncControls(){
   practiceDisabled('rhythmReset',busy);
   practiceDisabled('rhythmAttach',busy||!rhythm.cfg||rhythm.stats.targets===0);
   if(rhythm.phase==='idle'){
-    setText('rhythmStatus',!cfg?'BPMは20〜300の整数で入力してください。':rhythmBlocked()?'マイク・メトロノーム・基準音を停止してから開始してください。':'1小節の予備カウント後に測定します。');
+    setText('rhythmStatus',!cfg?'BPMは20〜300の整数で入力してください。':aecSelected?'リズム測定はAEC OFFにしてから開始してください。':rhythmBlocked()?'マイク・メトロノーム・基準音を停止してから開始してください。':'1小節の予備カウント後に測定します。');
   }
 }
 function rhythmShowConfig(){
@@ -1590,7 +1651,7 @@ function openView(name){
 }
 for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>{if(b.id==='spectrumLink')openAnalysisPane('frequency');openView(b.dataset.view);});
 // Preserve the original capture handler and only navigate after a real capture.
-$('capture').addEventListener('click',()=>{if(capture)openView('experiment');});
+$('capture').addEventListener('click',()=>{if(active&&current&&!researchBlocked()&&capture)openView('experiment');});
 // E-002: proxy to the existing buttons synchronously; one microphone/session/capture path.
 for(const [id,mirror] of Object.entries(analysisControlIds)){
   $(mirror).addEventListener('click',()=>$(id).click());
@@ -1608,7 +1669,7 @@ $('targetTolerance').addEventListener('change',()=>refreshTargetSettings(false))
 $('tunerResponse').addEventListener('change',()=>refreshTargetSettings(true));
 $('referenceDuration').addEventListener('change',()=>{syncReferenceControls();describeReferenceAvailability();});
 $('referenceCustomSeconds').addEventListener('input',()=>{syncReferenceControls();describeReferenceAvailability();});
-$('referenceVolume').addEventListener('input',()=>{syncReferenceControls();describeReferenceAvailability();});
+$('referenceVolume').addEventListener('input',()=>{saveVolume('Ref','referenceVolume');syncReferenceControls();describeReferenceAvailability();});
 $('referencePlay').addEventListener('click',()=>playReferenceTone(false));
 $('referenceAlternate').addEventListener('click',()=>playReferenceTone(true));
 $('referenceStop').addEventListener('click',()=>{if(referencePlayback)return finishReferenceTone(referencePlayback,'基準音の再生を停止しました。');});

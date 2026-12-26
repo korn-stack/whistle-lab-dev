@@ -382,3 +382,9 @@ body {overflow-anchor:none}
 
 /* R-05-01: compact opt-in control */
 .duplex-option{display:flex;align-items:center;gap:8px;cursor:pointer}.duplex-option input{width:18px;height:18px;flex:none}
+
+/* D-003-V1: optional AEC-on attenuation, collapsed by default. */
+.metro-correction {border:1px solid var(--line);border-radius:var(--radius);padding:0 10px;background:var(--inset)}
+.metro-correction summary {min-height:44px;padding:12px 0;font-size:13px;color:var(--accent);cursor:pointer}
+.metro-correction[open] {padding-bottom:10px}
+.metro-correction[open] > :not(summary) {margin-top:8px}

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=D003V1V11">
+<link rel="stylesheet" href="style.css?v=DP0515V11">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 D-003-V1">DEV · D-003-V1</span>
+    <span class="dev-tag" aria-label="検証専用 P-05・P-15">DEV · P-05/15</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -262,6 +262,16 @@
           <button type="button" data-view="experiment">新規研究記録 <span aria-hidden="true">›</span></button>
           <button type="button" data-view="backup">バックアップ・復元 <span aria-hidden="true">›</span></button>
         </div>
+        <p class="muted" id="dataHealth" role="status">保存データを確認中</p>
+        <div id="dataProtectionPanel" class="data-protection" hidden>
+          <h2>データ保護モード</h2>
+          <p id="dataProtectionReason" class="muted"></p>
+          <p class="muted">元データは変更しません。測定・分析・練習はそのまま使えます。</p>
+          <button type="button" id="exportRaw">元データを書き出す（保護用）</button>
+          <button type="button" id="recoverRecords">原本を保全して復旧する</button>
+          <p id="recoveryStatus" class="status" role="status"></p>
+        </div>
+        <button type="button" id="exportRecoveryArchive" hidden>保全済み原本を書き出す</button>
       </div>
     </section>
     <section id="view-experiment" class="view" aria-label="新規研究記録" hidden>
@@ -283,9 +293,10 @@
           <textarea id="memo" placeholder="事実と仮説を区別して記録"></textarea>
           <p class="capture-status" id="captured">マイク測定値の添付なし</p>
           <div class="controls">
-            <button type="submit" class="main">研究記録を保存</button>
+            <button type="submit" class="main" id="saveRecord">研究記録を保存</button>
             <button type="button" id="clearCapture">測定値を外す</button>
           </div>
+          <p class="muted" id="recordFormHealth" hidden></p>
           <p class="status" id="saveStatus" role="status"></p>
         </form>
       </div>
@@ -296,6 +307,7 @@
       <div class="panel">
         <div class="spread"><h2>保存済み研究</h2><button type="button" data-back>‹ 戻る</button></div>
         <p id="count" class="muted">0件</p>
+        <p id="recordsHealth" class="muted" hidden></p>
         <p id="recordsStatus" class="status" role="status" aria-live="polite"></p>
         <div id="entries"></div>
       </div>
@@ -308,8 +320,9 @@
           <button id="importButton" type="button">復元・追加</button>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
         </div>
+        <p id="recordBackupHealth" class="muted" hidden></p>
         <p class="status" id="recordStatus" role="status" aria-live="polite"></p>
-        <p class="muted">JSONの対象は研究記録のみです。復元は既存記録を保持し、未登録の記録を追加します。</p>
+        <p class="muted">JSONの対象は研究記録のみです。復元は既存記録を保持し、未登録の記録を追加します。同じIDで異なる内容は上書きしません。</p>
         <p class="muted">音量設定はブラウザ内に自動保存され、JSONには含まれません。サイトデータの削除に備えて研究記録を書き出してください。</p>
         <p class="muted">録音の保存機能はまだありません。</p>
       </div>
@@ -469,6 +482,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=D003V1V11"></script>
+<script src="app.js?v=DP0515V11"></script>
 </body>
 </html>

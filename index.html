@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=DP0515V11">
+<link rel="stylesheet" href="style.css?v=R0502V11">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 P-05・P-15">DEV · P-05/15</span>
+    <span class="dev-tag" aria-label="検証専用 R-05-02">DEV · R-05-02</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -426,7 +426,16 @@
       </div>
       <div class="panel rhythm-panel" id="practiceRhythmPanel" hidden>
         <h2>リズム練習</h2>
-        <p class="muted">光る拍に合わせ、口笛を短く区切って吹きます。音は鳴りません。</p>
+        <p class="muted">拍に合わせ、口笛を短く区切って吹きます。</p>
+        <label for="rhythmMode">練習モード</label>
+        <select id="rhythmMode"><option value="visual" selected>視覚のみ（無音）</option><option value="audio">音＋視覚</option></select>
+        <p id="rhythmModeHint" class="muted" aria-live="polite">画面の拍に合わせて練習します。</p>
+        <div class="rhythm-input-panel" id="rhythmAudioPanel" hidden>
+          <div class="spread"><label for="rhythmVolume">クリック音量（AEC OFF共通）</label><b id="rhythmVolumeValue">1%</b></div>
+          <input id="rhythmVolume" type="range" min="0" max="100" value="1" step="1" aria-label="練習クリック音量">
+          <p id="rhythmSoundInfo" class="muted"></p>
+          <p class="muted">イヤホン使用推奨。スピーカーの混入対策・遅延補正は未実装です。</p>
+        </div>
         <div class="grid">
           <div><label for="rhythmBpm">テンポ（BPM）</label><input id="rhythmBpm" type="number" inputmode="numeric" min="20" max="300" step="1" value="90"></div>
           <div><label for="rhythmTolerance">許容誤差</label><select id="rhythmTolerance"><option value="25">±25 ms</option><option value="50" selected>±50 ms</option><option value="75">±75 ms</option><option value="100">±100 ms</option><option value="150">±150 ms</option></select></div>
@@ -467,7 +476,7 @@
         <h2>タイミング履歴（直近48判定）</h2>
         <canvas id="rhythmGraph" class="rhythm-graph" width="340" height="160" aria-label="発音タイミングの履歴"></canvas>
         <p class="muted">上：遅い ／ 下：早い ／ 中央：基準 ／ ×：未発音。成功率＝許容内 ÷（判定済み目標数＋余分な発音）。誤差集計は対応した発音のみ。終了直前の未完了の判定は採点外。</p>
-        <p class="muted">内蔵マイク・画面更新の遅延は未校正です。1 ms単位の表示は精度保証ではありません。高テンポや連続した音は分離できない場合があります。</p>
+        <p class="muted">マイク・再生音・画面更新の遅延は未校正です。1 ms単位の表示は精度保証ではありません。高テンポや連続した音は分離できない場合があります。</p>
       </div>
     </section>
   </main>
@@ -483,6 +492,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=DP0515V11"></script>
+<script src="app.js?v=R0502V11"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Whistle Lab DEV</title>
-<link rel="stylesheet" href="style.css?v=R0502V11">
+<link rel="stylesheet" href="style.css?v=R0502V1V11">
 </head>
 <body>
 <div class="app-shell" id="appShell" data-practice-bar="no">
@@ -16,7 +16,7 @@
       <h1>Whistle<span>Lab</span></h1>
       <p class="page-label" id="pageLabel" aria-live="polite">リアルタイム測定</p>
     </div>
-    <span class="dev-tag" aria-label="検証専用 R-05-02">DEV · R-05-02</span>
+    <span class="dev-tag" aria-label="検証専用 R-05-02-V1">DEV · R-05-02-V1</span>
   </header>
   <main>
     <section id="view-measure" class="view" aria-label="測定">
@@ -434,7 +434,7 @@
           <div class="spread"><label for="rhythmVolume">クリック音量（AEC OFF共通）</label><b id="rhythmVolumeValue">1%</b></div>
           <input id="rhythmVolume" type="range" min="0" max="100" value="1" step="1" aria-label="練習クリック音量">
           <p id="rhythmSoundInfo" class="muted"></p>
-          <p class="muted">イヤホン使用推奨。音量は小さめから調整してください。スピーカーの混入対策・遅延補正は未実装です。</p>
+          <p class="muted">イヤホン使用推奨。音量は小さめから調整。スピーカーの混入除去・遅延補正は未実装です。</p>
         </div>
         <div class="grid">
           <div><label for="rhythmBpm">テンポ（BPM）</label><input id="rhythmBpm" type="number" inputmode="numeric" min="20" max="300" step="1" value="90"></div>
@@ -448,11 +448,11 @@
         <div class="rhythm-input-panel">
           <div class="spread"><label for="rhythmSensitivity">リズム検出感度</label><b id="rhythmSensitivityValue">65%</b></div>
           <input type="range" id="rhythmSensitivity" min="0" max="100" step="5" value="65" aria-label="リズム検出感度">
-          <p class="muted rhythm-input-help">検出が少ない場合は感度を上げ、雑音を拾う場合は下げます。変更は停止中に行えます。</p>
+          <p class="muted rhythm-input-help">検出が少ない場合は感度を上げ、雑音を拾う場合は下げます。変更は停止中・入力確認中に行えます。</p>
           <div class="spread"><small>入力レベル</small><b id="rhythmInputLevel">— dBFS</b></div>
           <div class="rhythm-input-track"><div id="rhythmInputBar"></div><div id="rhythmGateMark"></div></div>
           <div class="spread"><small>検出しきい値（目安）</small><b id="rhythmGateLevel">—</b></div>
-          <div id="rhythmDetectLight" data-signal="idle">停止中</div>
+          <div id="rhythmDetectLight" data-signal="idle">停止中</div><p id="rhythmMixStatus" class="muted" aria-live="polite">未確認</p><button type="button" id="rhythmPreview">入力確認（採点なし）</button>
         </div>
         <div class="rhythm-display" id="rhythmDisplay" data-pulse="no">
           <div id="rhythmPosition">停止中</div>
@@ -466,16 +466,16 @@
         <div class="grid rhythm-stats">
           <div class="stat"><small>リズム精度（成功率）</small><b id="rhythmScore">—</b></div>
           <div class="stat"><small>発音検出数</small><b id="rhythmCount">0</b></div>
-          <div class="stat"><small>判定済み目標数</small><b id="rhythmTargets">0</b></div>
+          <div class="stat"><small>採点済み目標数</small><b id="rhythmTargets">0</b></div>
           <div class="stat"><small>許容内 / 未発音</small><b id="rhythmHits">0 / 0</b></div>
           <div class="stat"><small>早い / 遅い（許容外）</small><b id="rhythmEarlyLate">0 / 0</b></div>
-          <div class="stat"><small>余分な発音</small><b id="rhythmExtras">0</b></div>
+          <div class="stat"><small>余分な発音</small><b id="rhythmExtras">0</b></div><div class="stat"><small>判定保留（混入疑い）</small><b id="rhythmUncertain">0</b></div>
           <div class="stat"><small>平均絶対誤差</small><b id="rhythmMean">—</b></div>
           <div class="stat"><small>最大絶対誤差</small><b id="rhythmMax">—</b></div>
         </div>
         <h2>タイミング履歴（直近48判定）</h2>
         <canvas id="rhythmGraph" class="rhythm-graph" width="340" height="160" aria-label="発音タイミングの履歴"></canvas>
-        <p class="muted">上：遅い ／ 下：早い ／ 中央：基準 ／ ×：未発音。成功率＝許容内 ÷（判定済み目標数＋余分な発音）。誤差集計は対応した発音のみ。終了直前の未完了の判定は採点外。</p>
+        <p class="muted">上：遅い ／ 下：早い ／ 中央：基準 ／ ×：未発音。成功率＝許容内 ÷（判定済み目標数＋余分な発音）。誤差集計は対応した発音のみ。終了直前の未完了の判定・混入疑いで判定保留の拍は採点外。判定保留は混入の確定ではありません。</p>
         <p class="muted">マイク・再生音・画面更新の遅延は未校正です。1 ms単位の表示は精度保証ではありません。高テンポや連続した音は分離できない場合があります。</p>
       </div>
     </section>
@@ -492,6 +492,6 @@
     <button type="button" data-view="settings" aria-controls="view-settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
   </nav>
 </div>
-<script src="app.js?v=R0502V11"></script>
+<script src="app.js?v=R0502V1V11"></script>
 </body>
 </html>

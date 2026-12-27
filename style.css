@@ -394,3 +394,5 @@ body {overflow-anchor:none}
 #dataHealth[data-protected="yes"] {color:#f7c66b}
 #dataHealth[data-protected="no"] {color:var(--muted)}
 #dataProtectionPanel button,#exportRecoveryArchive {min-height:44px;text-align:left;white-space:normal}
+
+#rhythmDetectLight[data-signal="uncertain"],#rhythmVerdict[data-verdict="uncertain"] {color:#F0CB93;border-color:#F0CB93}

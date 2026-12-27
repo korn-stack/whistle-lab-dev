@@ -293,7 +293,7 @@ function aecStatus(){
   if(actual===null)return aecSupport()===false?'非対応・適用未確認':'適用未確認';
   return '設定不一致';
 }
-function researchBlocked(){const actual=aecActual();return (rhythmBusy()&&rhythm.cfg?.mode==='audio')||outputContaminated()||!!micJob&&(micJob.aecRequested===true||actual===true||typeof actual==='string');}
+function researchBlocked(){const actual=aecActual();return (rhythmBusy()&&!!micJob?.rhythm)||outputContaminated()||!!micJob&&(micJob.aecRequested===true||actual===true||typeof actual==='string');}
 function audioSettingsLocked(){return !!(micJob||referencePlayback||metroAudioJob||sharedAudio||audioClosing||audioFault||rhythmBusy());}
 function syncAecUi(){
   $('aecMode').checked=aecSelected;$('aecMode').disabled=!duplexEnabled||audioSettingsLocked();
@@ -324,7 +324,7 @@ function syncAudioUi(){
   setControlDisabled('start',!canStartMic());setControlDisabled('stop',!micJob||micJob.stopping);
   setText('state',micJob?(micJob.stopping?'終了処理中':active?(held?'ホールド中':'測定中'):'起動中'):'停止中');
   const warning=!!micJob&&researchBlocked()||duplexEnabled&&audioOutputBusy();
-  const message=audioFault?'音声終了エラー：ページを開き直してください。':warning?'再生音またはAEC処理の影響：研究集計・測定値添付・雑音測定を一時停止。':duplexEnabled?'同時使用 ON（練習用・AEC '+(aecSelected?'ON':'OFF')+'）':'同時使用 OFF（従来の測定）';
+  const message=audioFault?'音声終了エラー：ページを開き直してください。':micJob?.rhythm?'リズム練習専用：通常の研究測定・添付は停止中。':warning?'再生音またはAEC処理の影響：研究集計・測定値添付・雑音測定を一時停止。':duplexEnabled?'同時使用 ON（練習用・AEC '+(aecSelected?'ON':'OFF')+'）':'同時使用 OFF（従来の測定）';
   syncAecUi();
   for(const id of ['duplexHint','duplexMeasureHint','duplexAnalysisHint'])setText(id,message);
   $('noiseStart').disabled=!active||held||researchBlocked();
@@ -1081,7 +1081,7 @@ async function start(internalRhythm=false){
         setText('max',noteOf(hi,ref).name+' / '+hi.toFixed(0)+'Hz');
       }
     }
-    raf=requestAnimationFrame(tick);
+    if(!job.rhythm)raf=requestAnimationFrame(tick);
   }catch(e){if(micJob===job){await stop();showStatus('開始できません：'+e.message);}}
 }
 async function stop(){
@@ -1553,6 +1553,10 @@ function metroPulse(elapsed){
     const el=$(id),v=lit?'yes':'no';if(el.dataset.pulse!==v)el.dataset.pulse=v;
   }
 }
+function metroClickFrequency(cfg,index){
+  const part=index%cfg.sub,beat=Math.floor(index/cfg.sub)%cfg.beats,strong=part===0&&cfg.accents[beat]===2;
+  return cfg.sound==='clear'?(strong?2100:part===0?1450:950):cfg.sound==='wood'?(strong?1250:780):cfg.sound==='beep'?(strong?1100:740):(strong?1800:1050);
+}
 function metroClick(job,index,time){
   const cfg=job.config,beat=Math.floor(index/cfg.sub)%cfg.beats,part=index%cfg.sub,accent=cfg.accents[beat];
   if(!accent)return; // Keep muted clicks scheduled so restoring volume does not reset beat phase.
@@ -1562,7 +1566,7 @@ function metroClick(job,index,time){
   const duration=clear?Math.min(.040,cfg.step*.7):cfg.sound==='wood'?.027:cfg.sound==='beep'?.038:.025;
   const node={osc,gain};job.nodes.add(node);
   osc.type=clear||cfg.sound==='wood'?'triangle':'sine';
-  const freq=clear?(strong?2100:part===0?1450:950):cfg.sound==='wood'?(strong?1250:780):cfg.sound==='beep'?(strong?1100:740):(strong?1800:1050);
+  const freq=metroClickFrequency(cfg,index);
   osc.frequency.setValueAtTime(freq,time);
   gain.gain.setValueAtTime(0,time);gain.gain.linearRampToValueAtTime(gainLevel,time+.002);
   if(clear)gain.gain.linearRampToValueAtTime(gainLevel*.78,time+duration*.32);
@@ -1647,15 +1651,18 @@ function rhythmConfig(){
   const mode=$('rhythmMode').value;if(!['visual','audio'].includes(mode))return null;
   return {bpm,beats,unit,sub,requested,step,sensitivity,mode,sound:rhythmClickSound(),tolerance:Math.min(requested,Math.floor(step/2)-1)};
 }
-function rhythmNewStats(){return {next:0,targets:0,hits:0,misses:0,early:0,late:0,extras:0,count:0,sum:0,max:0,matched:0,pending:new Map(),history:[],last:null};}
+function rhythmNewStats(){return {next:0,targets:0,hits:0,misses:0,early:0,late:0,extras:0,count:0,sum:0,max:0,matched:0,pending:new Map(),extraSlots:new Map(),ambiguous:new Set(),uncertain:0,history:[],last:null};}
 function rhythmBusy(){return ['starting','running','stopping'].includes(rhythm.phase);}
 function rhythmClickSound(){const v=$('metroSound').value;return ['click','wood','beep','clear'].includes(v)?v:'click';}
 function rhythmBlocked(cfg=rhythmConfig()){return Boolean(aecSelected||micJob||audioUnavailable()||audioOutputBusy()||metro.phase!=='idle'||document.hidden||(cfg?.mode==='audio'&&!duplexEnabled));}
-function rhythmModeLabel(cfg){return cfg?.mode==='audio'?'音＋視覚（AEC '+(cfg.aecActual===false?'OFF':'適用未確認')+'・未校正）':'視覚のみ';}
+function rhythmModeLabel(cfg){if(cfg?.preview)return '入力確認（採点なし）';return cfg?.mode==='audio'?'音＋視覚（AEC '+(cfg.aecActual===false?'OFF':'適用未確認')+'・未校正）':'視覚のみ';}
 function rhythmSyncControls(){
   const busy=rhythmBusy(),cfg=rhythmConfig();
   const audioMode=cfg?.mode==='audio';
-  for(const id of ['rhythmMode','rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance','rhythmSensitivity'])practiceDisabled(id,busy);
+  const preview=busy&&rhythm.cfg?.preview===true;
+  for(const id of ['rhythmMode','rhythmBpm','rhythmBeats','rhythmUnit','rhythmSub','rhythmTolerance'])practiceDisabled(id,busy);
+  practiceDisabled('rhythmSensitivity',busy&&!(preview&&rhythm.phase==='running'));
+  practiceDisabled('rhythmPreview',busy||!cfg||rhythmBlocked(cfg));
   practiceHidden('rhythmAudioPanel',!audioMode||aecSelected);
   practiceDisabled('rhythmVolume',!audioMode||aecSelected||audioUnavailable()||rhythm.phase==='starting'||rhythm.phase==='stopping'||!!metroAudioJob||!!referencePlayback);
   setText('rhythmVolumeValue',$('rhythmVolume').value+'%');
@@ -1673,6 +1680,9 @@ function rhythmSyncControls(){
 function rhythmShowConfig(){
   const cfg=rhythmConfig(),strip=$('rhythmBeatStrip');
   setText('rhythmSensitivityValue',clampSensitivity($('rhythmSensitivity').value)+'%');
+  if(rhythm.phase==='running'&&rhythm.cfg?.preview&&cfg&&rhythm.cfg.sensitivity!==cfg.sensitivity){
+    rhythm.cfg.sensitivity=cfg.sensitivity;rhythm.det=rhythmDetector();rhythm.lastSignal=null;
+  }
   setText('rhythmEffectiveTolerance',cfg?'±'+cfg.tolerance+' ms':'—');
   setText('rhythmConfigHint',cfg&&cfg.step<110?'高速設定：短い発音や細分化は分離できない場合があります。':'BPMは選択した拍単位。判定幅は隣接する細分化間隔の半分未満に制限します。');
   if(cfg&&strip.children.length!==cfg.beats){
@@ -1686,7 +1696,10 @@ function rhythmFinalizeTo(stats,cfg,elapsed){
   // Only complete nearest-slot windows are scored. An unfinished final window is not a miss.
   const last=Math.floor(elapsed/cfg.step-.5+1e-9);
   while(stats.next<=last){
-    const i=stats.next++,delta=stats.pending.get(i);stats.pending.delete(i);stats.targets++;
+    const i=stats.next++,delta=stats.pending.get(i);stats.pending.delete(i);
+    const ambiguous=stats.ambiguous.delete(i),extras=stats.extraSlots.get(i)||0;stats.extraSlots.delete(i);
+    if(delta===undefined&&ambiguous){stats.uncertain++;rhythmHistory(stats,{i,delta:null,kind:'uncertain'});continue;}
+    stats.targets++;stats.extras+=extras;
     if(delta===undefined){stats.misses++;rhythmHistory(stats,{i,delta:null,kind:'miss'});continue;}
     stats.matched++;stats.sum+=Math.abs(delta);stats.max=Math.max(stats.max,Math.abs(delta));
     const kind=Math.abs(delta)<=cfg.tolerance?'hit':delta<0?'early':'late';
@@ -1697,12 +1710,21 @@ function rhythmFinalizeTo(stats,cfg,elapsed){
 function rhythmRegister(stats,cfg,elapsed){
   if(elapsed< -cfg.step/2)return;
   const i=Math.round(elapsed/cfg.step);
-  if(i<0)return;
+  if(i<0||i<stats.next)return;
   stats.count++;
   const delta=elapsed-i*cfg.step;
-  if(i<stats.next||stats.pending.has(i)){stats.extras++;stats.last={delta,kind:'extra'};return;}
+  if(stats.pending.has(i)){
+    stats.extraSlots.set(i,(stats.extraSlots.get(i)||0)+1);
+    if(Math.abs(delta)<Math.abs(stats.pending.get(i)))stats.pending.set(i,delta);
+    stats.last={delta,kind:'extra'};return;
+  }
   stats.pending.set(i,delta);
   stats.last={delta,kind:Math.abs(delta)<=cfg.tolerance?'hit':delta<0?'early':'late'};
+}
+function rhythmMarkUncertain(stats,cfg,elapsed){
+  if(elapsed< -cfg.step/2)return;
+  const i=Math.round(elapsed/cfg.step);
+  if(i>=stats.next){stats.ambiguous.add(i);if(!stats.pending.has(i))stats.last={delta:null,kind:'uncertain'};}
 }
 function rhythmSummary(stats){
   const denominator=stats.targets+stats.extras;
@@ -1713,7 +1735,7 @@ function rhythmSummary(stats){
 // Broadband noise is rejected by dominant spectral energy, not zero crossings.
 let rhythmFFTCache=null;
 function rhythmFFT(rate){
-  const len=Math.max(32,Math.min(2048,Math.round(rate*.016)));
+  const len=Math.max(32,Math.min(2048,Math.round(rate*.012)));
   let n=1;while(n<len)n*=2;
   if(rhythmFFTCache?.len===len)return rhythmFFTCache;
   const re=new Float64Array(n),im=new Float64Array(n),win=new Float64Array(len),cos=new Float64Array(n/2),sin=new Float64Array(n/2),rev=new Uint16Array(n),power=new Float64Array(n/2+1);
@@ -1730,7 +1752,10 @@ function rhythmSignal(data,rate,minHz,maxHz,gate,releaseGate,offset=0,concentrat
   let mean=0;for(let i=start;i<end;i++)mean+=data[i];mean/=len;
   let sum=0;for(let i=start;i<end;i++){const v=data[i]-mean;sum+=v*v;}
   const db=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/len)));
-  if(db<Math.min(releaseGate,-88))return {db,tonal:false,ratio:0,frequency:null};
+  const short=Math.max(1,Math.round(rate*.005));let powerShort=0;
+  for(let i=Math.max(start,end-short);i<end;i++){const v=data[i]-mean;powerShort+=v*v;}
+  const fastDb=20*Math.log10(Math.max(1e-9,Math.sqrt(powerShort/short)));
+  if(db<Math.min(releaseGate,-88))return {db,fastDb,tonal:false,ratio:0,frequency:null};
   re.fill(0);im.fill(0);
   for(let i=0;i<len;i++)re[rev[i]]=(data[start+i]-mean)*win[i];
   for(let size=2;size<=n;size*=2){
@@ -1748,7 +1773,7 @@ function rhythmSignal(data,rate,minHz,maxHz,gate,releaseGate,offset=0,concentrat
   }
   // A falling spectral skirt from an out-of-range low tone is not an in-range peak.
   for(let i=lower;i<=upper;i++)if(power[i]>peak&&power[i]>=power[i-1]&&power[i]>=power[i+1]){peak=power[i];index=i;}
-  if(!index||!total)return {db,tonal:false,ratio:0,frequency:null};
+  if(!index||!total)return {db,fastDb,tonal:false,ratio:0,frequency:null};
   const l=power[index-1]||0,c=power[index],r=power[index+1]||0,den=l-2*c+r;
   const shift=den<0?Math.max(-.5,Math.min(.5,.5*(l-r)/den)):0;
   const frequency=(index+shift)*binHz;
@@ -1757,12 +1782,12 @@ function rhythmSignal(data,rate,minHz,maxHz,gate,releaseGate,offset=0,concentrat
   // Tolerate frequency-bin uncertainty at configured edges but never
   // accept wideband energy simply because it crosses the amplitude gate.
   const tonal=frequency>=minHz*.92&&frequency<=Math.min(maxHz,rate/2)*1.04&&ratio>=concentration&&prominence>=12;
-  return {db,tonal,ratio,frequency:tonal?frequency:null};
+  return {db,fastDb,tonal,ratio,frequency:tonal?frequency:null};
 }
-function rhythmDetector(){return {sounding:false,candidate:null,release:null,last:-Infinity,quiet:[],floor:null,nextFrame:null,flashUntil:-Infinity};}
+function rhythmDetector(){return {sounding:false,candidate:null,release:null,last:-Infinity,quiet:[],floor:null,nextFrame:null,flashUntil:-Infinity,uncertainUntil:-Infinity,previousDb:-160,peakDb:-160};}
 function rhythmThreshold(det,sens){
-  const base=-48-.28*sens,margin=11-.05*sens;
-  return Math.max(base,Math.min(base+12,(det.floor??-160)+margin));
+  const base=-50-.30*sens,margin=12-.045*sens;
+  return Math.max(base,Math.min(base+18,(det.floor??-160)+margin));
 }
 function rhythmObserveNoise(det,signal){
   // Only non-tonal, non-sounding frames are used; a lower-quartile
@@ -1772,25 +1797,46 @@ function rhythmObserveNoise(det,signal){
   if(det.quiet.length>=8){const sorted=det.quiet.slice().sort((a,b)=>a-b);det.floor=sorted[Math.floor((sorted.length-1)*.25)];}
 }
 function rhythmDetect(det,signal,t,gate){
-  // Separate on and off thresholds; two 10 ms tonal frames confirm an
-  // onset. A 20 ms low/non-tonal gap rearms it without double-counting a
-  // sustained tone. Do not count the same onset twice after short dips.
+  // Short RMS tracks gaps that overlap a longer spectral frame. Rising level
+  // and concentrated tonal content must agree; two 5ms frames confirm onset.
+  const fast=signal.fastDb??signal.db,prior=det.previousDb;det.previousDb=fast;
+  const tonal=signal.tonal&&signal.db>=gate&&fast>=gate-3;
   if(det.sounding){
-    if(signal.db<gate-7||!signal.tonal){
+    if(fast<gate-7||!signal.tonal){
       if(det.release===null)det.release=t;
-      if(t-det.release>=20){det.sounding=false;det.release=null;det.candidate=null;}
-    }else det.release=null;
-    return null;
+      if(t-det.release>=10){det.sounding=false;det.release=null;det.candidate=null;}
+    }else{
+      det.release=null;
+      // A substantial new attack after a trough also supports connected notes.
+      const attack=tonal&&fast-prior>=12&&prior<=det.peakDb-10&&t-det.last>=25;
+      det.peakDb=Math.max(det.peakDb,fast);
+      if(attack){det.sounding=false;det.candidate=t;det.peakDb=fast;}
+      else return null;
+    }
+    if(det.sounding)return null;
   }
-  if(!signal.tonal||signal.db<gate){det.candidate=null;return null;}
+  if(!tonal){det.candidate=null;return null;}
   if(det.candidate===null){det.candidate=t;return null;}
-  if(t-det.candidate>30){det.candidate=t;return null;}
-  if(t-det.candidate<8)return null;
-  const estimated=det.candidate-8;det.candidate=null;det.sounding=true;det.release=null;
-  if(estimated-det.last<35)return null;
+  if(t-det.candidate>20){det.candidate=t;return null;}
+  if(t-det.candidate<4)return null;
+  const estimated=det.candidate-5;det.candidate=null;det.sounding=true;det.release=null;det.peakDb=fast;
+  if(estimated-det.last<20)return null;
   det.last=estimated;return estimated;
 }
-function rhythmInputDisplay(signal=null,gate=null,flash=false,sounding=false){
+// Conservative attribution: timing AND the known synthesized click frequency
+// must agree. A coincident same-pitch player note is fundamentally ambiguous;
+// never silently discard it or claim echo removal. Mark the target unscored.
+function rhythmClickAmbiguous(job,eventTime,frequency){
+  if(!job||job.config.volume===0||!Number.isFinite(frequency))return false;
+  const time=eventTime/1000,step=job.config.step,base=Math.floor((time-job.origin)/step);
+  for(let i=Math.max(0,base-Math.ceil(.16/step));i<=Math.min(job.next-1,base+1);i++){
+    const delay=time-job.origin-i*step;if(delay<-.020||delay>.160)continue;
+    const expected=metroClickFrequency(job.config,i);
+    if(Math.abs(frequency-expected)<=Math.max(75,expected*.045))return true;
+  }
+  return false;
+}
+function rhythmInputDisplay(signal=null,gate=null,flash=false,sounding=false,ambiguous=false){
   const db=signal?.db,level=Number.isFinite(db)?Math.max(0,Math.min(100,(db+90)/90*100)):0;
   const bar=$('rhythmInputBar'),mark=$('rhythmGateMark'),det=$('rhythmDetectLight');
   const width=level.toFixed(1)+'%',left=gate===null?'0%':Math.max(0,Math.min(100,(gate+90)/90*100)).toFixed(1)+'%';
@@ -1798,51 +1844,52 @@ function rhythmInputDisplay(signal=null,gate=null,flash=false,sounding=false){
   if(mark.style.left!==left)mark.style.left=left;
   setText('rhythmInputLevel',Number.isFinite(db)?Math.max(-90,db).toFixed(1)+' dBFS':'— dBFS');
   setText('rhythmGateLevel',gate===null?'—':gate.toFixed(0)+' dBFS');
-  const state=flash?'onset':sounding?'sounding':signal?.tonal&&db>=gate?'candidate':signal&&db>=gate?'noise':signal?'quiet':'idle';
+  const state=ambiguous?'uncertain':flash?'onset':sounding?'sounding':signal?.tonal&&db>=gate?'candidate':signal&&db>=gate?'noise':signal?'quiet':'idle';
   if(det.dataset.signal!==state)det.dataset.signal=state;
-  setText('rhythmDetectLight',({onset:'発音検出',sounding:'発音継続',candidate:'発音候補',noise:'雑音・非対象',quiet:'入力待ち',idle:'停止中'})[state]);
+  setText('rhythmDetectLight',({uncertain:'混入疑い・判定保留',onset:'発音検出',sounding:'発音継続',candidate:'発音候補',noise:'雑音・非対象',quiet:'入力待ち',idle:'停止中'})[state]);
 }
 function rhythmProcessWave(wave,rate,t,bounds){
   const det=rhythm.det,cfg=rhythm.cfg,sens=cfg.sensitivity;
-  // Read historical positions in this snapshot when the render callback
-  // is late. Limit catch-up to available recent samples and at most 16 hops.
   if(det.nextFrame===null)det.nextFrame=t;
-  const available=Math.max(0,(wave.length-rhythmFFT(rate).len)/rate*1000);
-  if(t-det.nextFrame>Math.min(available,150)){
-    det.nextFrame=t-Math.min(available,150);
-    det.candidate=null;det.release=null;
+  const available=Math.min(150,Math.max(0,(wave.length-rhythmFFT(rate).len)/rate*1000));
+  if(t-det.nextFrame>available){
+    // Do not manufacture timing scores for unseen input after a long stall.
+    rhythm.gap=true;return;
   }
   let latest=null,gate=rhythmThreshold(det,sens),count=0;
-  while(det.nextFrame<=t+1e-6&&count++<16){
-    const endAt=det.nextFrame,offset=(t-endAt)*rate/1000;
-    gate=rhythmThreshold(det,sens);
-    const signal=rhythmSignal(wave,rate,bounds[0],bounds[1],gate,gate-7,offset,.53-.0027*sens);
+  while(det.nextFrame<=t+1e-6&&count++<32){
+    const endAt=det.nextFrame,offset=(t-endAt)*rate/1000;gate=rhythmThreshold(det,sens);
+    const signal=rhythmSignal(wave,rate,bounds[0],bounds[1],gate,gate-7,offset,.55-.0027*sens);
     const detected=rhythmDetect(det,signal,endAt,gate);
     rhythmObserveNoise(det,signal);
     if(detected!==null){
-      if(cfg.mode==='audio'&&detected<rhythm.origin){
-        // Count-in is never scored. Warn about detected input, not a proven echo.
-        // Ignore a narrow boundary before the first assessed beat to avoid
-        // labeling a slightly early first note as click contamination.
-        if(detected>=rhythmAudioJob?.origin*1000&&detected<rhythm.origin-Math.min(80,cfg.step/2))rhythm.countInWarning=true;
-      }else if(!rhythm.countInWarning){rhythmRegister(rhythm.stats,cfg,detected-rhythm.origin);det.flashUntil=t+180;}
+      const mixed=!cfg.preview&&cfg.mode==='audio'&&rhythmClickAmbiguous(rhythmAudioJob,detected,signal.frequency);
+      if(cfg.preview){det.flashUntil=t+180;}
+      else if(detected<rhythm.origin-cfg.step/2){
+        rhythm.countInWarning=true;
+        if(mixed)rhythm.clickWarning=true;
+        det.uncertainUntil=mixed?t+180:det.uncertainUntil;
+      }else if(mixed){
+        rhythm.clickWarning=true;rhythmMarkUncertain(rhythm.stats,cfg,detected-rhythm.origin);det.uncertainUntil=t+180;
+      }else{rhythmRegister(rhythm.stats,cfg,detected-rhythm.origin);det.flashUntil=t+180;}
     }
-    latest=signal;det.nextFrame+=10;
+    latest=signal;det.nextFrame+=5;
   }
   if(latest){rhythm.lastSignal=latest;rhythm.lastGate=gate;}
-  rhythmInputDisplay(rhythm.lastSignal,rhythm.lastGate,t<det.flashUntil,det.sounding);
+  rhythmInputDisplay(rhythm.lastSignal,rhythm.lastGate,t<det.flashUntil,det.sounding,t<det.uncertainUntil);
+  setText('rhythmMixStatus',cfg.preview?'入力確認中（採点なし）':rhythm.clickWarning?'クリック混入疑い：該当する発音を判定保留':rhythm.countInWarning?'予備カウント中に入力あり：周囲の音を確認':cfg.mode==='audio'?'混入未確認（除去保証なし）':'視覚のみ・再生音なし');
 }
 function rhythmRenderStats(){
   const s=rhythm.stats,m=rhythmSummary(s),ms=v=>v===null?'—':Math.round(v)+' ms';
   const c=rhythm.cfg;setText('rhythmResultConfig',c?rhythmModeLabel(c)+' ｜ '+c.bpm+' BPM ｜ '+c.beats+'/'+c.unit+' ｜ '+c.sub+'分割 ｜ ±'+c.tolerance+' ms ｜ 感度 '+c.sensitivity+'%':'まだ測定していません。');
   setText('rhythmScore',m.score===null?'—':m.score.toFixed(1)+'%');
-  setText('rhythmCount',s.count);setText('rhythmTargets',s.targets);setText('rhythmHits',s.hits+' / '+s.misses);
+  setText('rhythmCount',s.count);setText('rhythmTargets',s.targets);setText('rhythmUncertain',s.uncertain);setText('rhythmHits',s.hits+' / '+s.misses);
   setText('rhythmEarlyLate',s.early+' / '+s.late);setText('rhythmExtras',s.extras);
   setText('rhythmMean',ms(m.mean));setText('rhythmMax',ms(m.max));
   const v=s.last;
-  setText('rhythmVerdict',v?({hit:'許容範囲内',early:'早い',late:'遅い',extra:'余分な発音'})[v.kind]:'—');
+  setText('rhythmVerdict',v?({hit:'許容範囲内',early:'早い',late:'遅い',extra:'余分な発音',uncertain:'判定保留'})[v.kind]:'—');
   $('rhythmVerdict').dataset.verdict=v?.kind||'none';
-  setText('rhythmDelta',v?signedFixed(v.delta,0)+' ms':'— ms');
+  setText('rhythmDelta',v&&Number.isFinite(v.delta)?signedFixed(v.delta,0)+' ms':'— ms');
   if(!$('practiceRhythmPanel').hidden&&!$('view-training').hidden)rhythmDraw();
 }
 function rhythmDraw(){
@@ -1916,7 +1963,7 @@ function rhythmTick(t,token){
   }
   if(rhythm.lastFrame!==null&&t-rhythm.lastFrame>250){void rhythmFinish('画面が一時停止したため練習を終了しました。');return;}
   rhythm.lastFrame=t;
-  const cfg=rhythm.cfg,audio=cfg.mode==='audio';
+  const cfg=rhythm.cfg,audio=cfg.mode==='audio'&&!cfg.preview;
   try{
     if(audio&&(!rhythmAudioJob||rhythmAudioJob.finishing||rhythmAudioJob.audio!==ctx))throw Error('クリックの同期が失われました。');
     an.getFloatTimeDomainData(rhythm.wave);
@@ -1925,28 +1972,29 @@ function rhythmTick(t,token){
     const clock=audio?ctx.currentTime*1000:t;
     if(audio&&rhythmAudioJob.origin+rhythmAudioJob.next*rhythmAudioJob.config.step<clock/1000+.004){void rhythmFinish('クリックの同期が中断されたため終了しました。再開してください。');return;}
     if(rhythm.origin===null)rhythm.origin=clock+cfg.step*cfg.beats*cfg.sub;
-    rhythm.lastClock=clock;
+    const previousClock=rhythm.lastClock;rhythm.lastClock=clock;
     const elapsed=clock-rhythm.origin;
     if(elapsed>=900000){void rhythmFinish('15分の練習を終了しました。');return;}
     if(audio&&clock<rhythmAudioJob.origin*1000){
       setText('rhythmPosition','準備中');$('rhythmDisplay').dataset.pulse='no';
       rhythm.raf=requestAnimationFrame(next=>rhythmTick(next,token));return;
     }
-    rhythmPosition(Math.floor(elapsed/cfg.step),elapsed<0,((elapsed%cfg.step)+cfg.step)%cfg.step<Math.min(90,cfg.step/2));
+    if(cfg.preview){setText('rhythmPosition','入力確認中');$('rhythmDisplay').dataset.pulse='no';}
+    else rhythmPosition(Math.floor(elapsed/cfg.step),elapsed<0,((elapsed%cfg.step)+cfg.step)%cfg.step<Math.min(90,cfg.step/2));
     const bounds=$('range').value.split(',').map(Number);
     rhythmProcessWave(rhythm.wave,ctx.sampleRate,clock,bounds);
-    if(rhythm.countInWarning){void rhythmFinish('予備カウントに入力あり。採点なし。イヤホン・音量・周囲の音を確認して再開してください。');return;}
-    // Wait 80 ms beyond the window so an onset awaiting confirmation can be included.
-    rhythmFinalizeTo(rhythm.stats,cfg,elapsed-80);
-    if(elapsed>=0&&!rhythm.scoring){rhythm.scoring=true;setText('rhythmStatus','測定中：各発音の間に短い無音を入れてください。'+(audio&&cfg.aecActual!==false?' AEC適用未確認。':''));}
+    if(rhythm.gap){rhythm.lastClock=previousClock;void rhythmFinish('入力処理が中断しました。未観測の拍は採点せず終了します。');return;}
+    if(!cfg.preview)rhythmFinalizeTo(rhythm.stats,cfg,elapsed-100);
+    if(!cfg.preview&&elapsed>=0&&!rhythm.scoring){rhythm.scoring=true;setText('rhythmStatus','測定中：各発音の間に短い無音を入れてください。'+(audio&&cfg.aecActual!==false?' AEC適用未確認。':''));}
     if(t-rhythm.lastRender>=100){rhythm.lastRender=t;rhythmRenderStats();}
     rhythm.raf=requestAnimationFrame(next=>rhythmTick(next,token));
   }catch(e){void rhythmFinish('リズム測定を終了しました：'+e.message);}
 }
-async function rhythmStart(){
+async function rhythmStart(preview=false){
   const cfg=rhythmConfig();if(rhythmBusy()||!cfg||rhythmBlocked(cfg))return;
+  cfg.preview=preview===true;
   rhythm.phase='starting';rhythm.cancel=false;rhythm.cfg=cfg;rhythm.stats=rhythmNewStats();rhythm.origin=null;
-  rhythm.lastFrame=null;rhythm.lastClock=null;rhythm.countInWarning=false;rhythm.lastRender=-Infinity;rhythm.scoring=false;
+  rhythm.lastFrame=null;rhythm.lastClock=null;rhythm.countInWarning=false;rhythm.clickWarning=false;rhythm.gap=false;rhythm.lastRender=-Infinity;rhythm.scoring=false;
   rhythm.det=rhythmDetector();rhythm.lastSignal=null;rhythm.lastGate=null;rhythmInputDisplay();
   const token=++rhythm.token;rhythmShowConfig();rhythmRenderStats();rhythmPosition(0,false,false);
   setText('rhythmStatus','マイクを準備しています。');
@@ -1957,11 +2005,11 @@ async function rhythmStart(){
   }
   cfg.aecActual=aecActual();
   rhythm.wave=new Float32Array(an.fftSize);rhythm.phase='running';
-  try{if(cfg.mode==='audio')startRhythmClicks(cfg);}
+  try{if(cfg.mode==='audio'&&!cfg.preview)startRhythmClicks(cfg);}
   catch(e){await rhythmFinish('クリックを開始できません：'+e.message);return;}
   if(token!==rhythm.token||rhythm.phase!=='running')return;
   rhythmRenderStats();syncReferenceControls();
-  setText('rhythmStatus','予備カウント中：1小節後に発音を始めてください。'+(cfg.mode==='audio'&&cfg.aecActual!==false?' AEC適用未確認。':''));
+  setText('rhythmStatus',cfg.preview?'発音して感度を調整し、停止して練習開始してください。':'予備カウント中：1小節後に発音を始めてください。'+(cfg.mode==='audio'&&cfg.aecActual!==false?' AEC適用未確認。':''));
   rhythm.raf=requestAnimationFrame(t=>rhythmTick(t,token));
 }
 async function rhythmFinish(message='練習を停止しました。',closeMic=true){
@@ -1969,28 +2017,28 @@ async function rhythmFinish(message='練習を停止しました。',closeMic=tr
   const wasRunning=rhythm.phase==='running';
   rhythm.cancel=true;rhythm.phase='stopping';rhythm.token++;cancelAnimationFrame(rhythm.raf);
   rhythm.wave=null;rhythmFFTCache=null;rhythm.lastSignal=null;rhythm.lastGate=null;rhythmInputDisplay();
-  if(wasRunning&&!rhythm.countInWarning&&rhythm.origin!==null&&rhythm.lastClock!==null){
-    rhythmFinalizeTo(rhythm.stats,rhythm.cfg,rhythm.lastClock-rhythm.origin-80);
+  if(wasRunning&&!rhythm.cfg?.preview&&rhythm.origin!==null&&rhythm.lastClock!==null){
+    rhythmFinalizeTo(rhythm.stats,rhythm.cfg,rhythm.lastClock-rhythm.origin-100);
   }
-  rhythm.stats.pending.clear();
+  rhythm.stats.pending.clear();rhythm.stats.extraSlots.clear();rhythm.stats.ambiguous.clear();
   rhythmPosition(0,false,false);rhythmRenderStats();rhythmSyncControls();flushVolumeProfiles();
   // Cancel scheduled nodes before waiting for the mic release. Both are owners
   // of one audio context; whichever releases last closes it.
   const tasks=[stopRhythmClicks()];
   if(closeMic&&micJob?.rhythm)tasks.push(stop());
   await Promise.allSettled(tasks);
-  rhythm.phase='stopped';setText('rhythmStatus',message);syncReferenceControls();describeReferenceAvailability();
+  rhythm.phase='stopped';if(rhythm.cfg?.preview)setText('rhythmMixStatus','入力確認終了（採点なし）');setText('rhythmStatus',message);syncReferenceControls();describeReferenceAvailability();
 }
 function rhythmReset(){
   if(rhythmBusy())return;
-  rhythm.phase='idle';rhythm.cfg=null;rhythm.stats=rhythmNewStats();rhythmInputDisplay();rhythmPosition(0,false,false);rhythmShowConfig();rhythmRenderStats();
+  rhythm.phase='idle';rhythm.cfg=null;rhythm.stats=rhythmNewStats();setText('rhythmMixStatus','未確認');rhythmInputDisplay();rhythmPosition(0,false,false);rhythmShowConfig();rhythmRenderStats();
 }
 function rhythmMemo(){
   if(rhythmBusy()||!rhythm.cfg||!rhythm.stats.targets)return;
   const c=rhythm.cfg,s=rhythm.stats,m=rhythmSummary(s),fmt=v=>v===null?'—':Math.round(v)+' ms';
   const lines=['【リズム練習・未校正】',rhythmModeLabel(c),c.bpm+' BPM / '+c.beats+'/'+c.unit+' / '+c.sub+'分割 / 許容±'+c.tolerance+' ms / 感度 '+c.sensitivity+'%',
     '成功率：'+(m.score===null?'—':m.score.toFixed(1)+'%')+'（'+s.hits+'/'+(s.targets+s.extras)+'）',
-    '発音検出：'+s.count+' / 目標：'+s.targets+' / 未発音：'+s.misses+' / 余分：'+s.extras,
+    '発音検出：'+s.count+' / 採点済み目標：'+s.targets+' / 判定保留：'+s.uncertain+' / 未発音：'+s.misses+' / 余分：'+s.extras,
     '許容外：早い '+s.early+' / 遅い '+s.late,'平均絶対誤差：'+fmt(m.mean)+' / 最大：'+fmt(m.max),
     '入出力・画面遅延未校正。未完了の拍は採点外。'+(c.mode==='audio'?' 再生音混入の可能性あり。研究測定値ではありません。':'')];
   const memo=$('memo'),block=lines.join('\n');
@@ -2003,7 +2051,8 @@ $('rhythmSensitivity').addEventListener('input',rhythmShowConfig);
 $('rhythmMode').addEventListener('change',rhythmShowConfig);
 $('rhythmVolume').addEventListener('input',()=>{saveVolume('Metro','rhythmVolume');rhythmSyncControls();});
 $('rhythmVolume').addEventListener('change',flushVolumeProfiles);
-$('rhythmStart').addEventListener('click',rhythmStart);
+$('rhythmStart').addEventListener('click',()=>rhythmStart(false));
+$('rhythmPreview').addEventListener('click',()=>rhythmStart(true));
 $('rhythmStop').addEventListener('click',()=>rhythmFinish());
 $('rhythmReset').addEventListener('click',rhythmReset);
 $('rhythmAttach').addEventListener('click',rhythmMemo);
